@@ -154,7 +154,7 @@ const Plan &plan()
 {
     static const Plan P = [] {
         Plan q; constexpr int X0 = 36, CW = 283, GAP = 15, TOP = 146, RH = 31, MW = 2560 - 2 * X0 - 7 * (CW + GAP); std::array<int, 8> y; y.fill(TOP);
-        auto colX = [](int c) { return X0 + (c < 6 ? c * (CW + GAP) : 6 * (CW + GAP) + (c == 7 ? MW + GAP : 0)); };      /* (the matrix sits between the sixth column and the effects) */
+        auto colX = [&](int c) { return X0 + (c < 6 ? c * (CW + GAP) : 6 * (CW + GAP) + (c == 7 ? MW + GAP : 0)); };      /* (the matrix sits between the sixth column and the effects) */
         for (auto &g : soundGroups()) { const int c = g.col == 6 ? 7 : g.col, x = colX(c), h = (int)g.rows.size() * RH + 20; q.frames.push_back({g.title, {x, y[(size_t)c], CW, h}}); int yy = y[(size_t)c] + 12; for (auto &r : g.rows) { q.spots.push_back({r.p, r.n, {x + 12, yy, CW - 24, RH}}); yy += RH; } y[(size_t)c] += h + 41; }
         const int x = colX(6); q.frames.push_back({"MATRIX", {x, TOP, MW, 24 * RH + 5 * 11 + 20}}); int yy = TOP + 12; const int half = (MW - 24) * 56 / 100;
         for (int s = 0; s < 6; ++s) { const int b = m1src + s * SLOT; static const char *const N[] = {"Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6"}; q.spots.push_back({b, N[s], {x + 12, yy, MW - 24, RH}}); yy += RH;
