@@ -1,0 +1,24 @@
+// Plays the three SIGNATURE sounds into one WAV:  demo out.wav
+#include "../../dsp/Engine.h"
+#include <cstdio>
+#include <algorithm>
+using namespace mfs; using S = std::vector<std::pair<int, float>>;
+static const S BASS = {{keymode,2},{porta,.34f},{o1model,0},{o1shape,.5f},{o2model,0},{o2shape,.72f},{o2wave,.25f},{o2semi,0},{o2detune,.30f},{balance,-.1f},{sub,.62f},{subshape,0},{mode1,7},{cut1,51},{res1,.40f},{env1,.60f},{kf1,.4f},{mode2,0},{link,0},{cut2,44},{oscvol,.34f},{fa,0},{fd,.52f},{fs,.44f},{fr,.3f},{aa,.02f},{ad,.62f},{as,.72f},{ar,.22f},{punch,.45f},{dist,1},{distamt,.22f},{character,.45f},{dlmix,.10f},{dltime,.63f},{rvmix,.07f},{rvtime,.35f},{m1src,S_VEL},{m1dst,D_CUT1},{m1amt,.12f},{volume,.80f},{uspread,0}};
+static const S POLY = {{o1model,1},{o1shape,.72f},{o1wave,.46f},{sub,.16f},{o2model,2},{o2table,5},{o2shape,.35f},{o2semi,12},{balance,-.25f},{cut1,66},{res1,.18f},{env1,.60f},{kf1,.4f},{mode1,0},{routing,1},{link,0},{cut2,62},{fa,.14f},{fd,.55f},{fs,.18f},{fr,.45f},{aa,.17f},{ad,.62f},{as,.62f},{ar,.46f},{punch,.12f},{unison,2},{udet,.32f},{uspread,.85f},{chomix,.38f},{chorate,.25f},{character,.25f},{dlmix,.30f},{dltime,.737f},{dlfb,.42f},{dlcol,-.35f},{rvmix,.24f},{rvtime,.55f},{m1src,S_VEL},{m1dst,D_CUT1},{m1amt,.16f},{volume,.80f}};
+static const S PAD = {{o1model,3},{o1table,2},{o1shape,.35f},{o1wave,.10f},{o1formant,-3},{o2model,4},{o2table,10},{o2shape,.30f},{o2wave,.05f},{o2formant,4},{o2semi,0},{o2detune,.28f},{o3on,1},{o3shape,.5f},{o3semi,-12},{o3detune,.2f},{o3vol,.34f},{balance,-.05f},{cut1,76},{res1,.10f},{env1,.30f},{kf1,.35f},{cut2,8},{mode1,0},{fa,.72f},{fd,.8f},{fs,.6f},{fr,.7f},{aa,.63f},{ad,.7f},{as,.85f},{ar,.68f},{l2rate,.21f},{l2shape,0},{l2sh,.24f},{l1rate,.26f},{l1shape,0},{l2pan,.18f},{m1src,S_LFO1},{m1dst,D_FORM1},{m1amt,.10f},{m2src,S_LFO3},{m2dst,D_FORM2},{m2amt,.08f},{l3rate,.24f},{unison,2},{udet,.24f},{uspread,.9f},{chomix,.55f},{chorate,.16f},{chodepth,.55f},{dlmix,.16f},{dltime,.80f},{dlfb,.45f},{dlcol,-.5f},{rvmix,.55f},{rvtime,.72f},{rvdamp,.45f},{eqlo,-1.5f},{volume,.84f}};
+struct Ev { double t; int n; float v; }; using L = std::vector<Ev>;
+static void n(L& e, double t, double d, int k, float v) { e.push_back({t, k, v}); e.push_back({t + d, k, 0}); }
+static void play(const S& s, L e, double len, double bpm, std::vector<float>& o) {
+    Engine g; g.init(); for (auto& x : s) g.set(x.first, x.second); g.reset(); std::stable_sort(e.begin(), e.end(), [](const Ev& a, const Ev& b) { return a.t < b.t; }); size_t k = 0; float l[32], r[32]; const double b = 60 / bpm;
+    for (long i = 0; i < (long) (len * 48000); i += 32) { while (k < e.size() && e[k].t * b * 48000 <= (double) i) { if (e[k].v > 0) g.noteOn(e[k].n, e[k].v); else g.noteOff(e[k].n); ++k; } g.process(l, r, 32, bpm); for (int j = 0; j < 32; ++j) { o.push_back(l[j]); o.push_back(r[j]); } } }
+int main(int c, char** a) {
+    auto keep = Bank::get(); std::vector<float> o; L e;
+    // 1 bass: single notes first, then bound ones that slide
+    for (int i = 0; i < 2; ++i) { const double t = i * 4; const int R = i ? 29 : 33; n(e, t, .4, R, .95f); n(e, t + .75, .2, R, .6f); n(e, t + 1.5, .4, R + 12, .8f); n(e, t + 2, .4, R, .9f); n(e, t + 2.75, .2, R + 7, .7f); n(e, t + 3.25, .5, R + 10, .85f); }
+    { const int s[8] = {33, 45, 43, 40, 36, 48, 47, 40}; for (int i = 0; i < 8; ++i) n(e, 8 + i, i == 7 ? 1.4 : 1.12, s[i], .85f); } play(BASS, e, 10.5, 104, o); e.clear();
+    // 2 poly: single notes, then chords
+    { const int s[6] = {69, 72, 76, 79, 76, 72}; for (int i = 0; i < 6; ++i) n(e, i * .5, .35, s[i], .55f + .07f * (float) i); const int ch[4][4] = {{57, 64, 67, 72}, {53, 60, 64, 69}, {48, 60, 64, 67}, {55, 59, 62, 69}}; for (int k = 0; k < 4; ++k) for (double h : {0., 1.5, 2.5}) for (int q = 0; q < 4; ++q) n(e, 4 + k * 4 + h, h > 0 ? .4 : 1.2, ch[k][q], h > 0 ? .6f : .9f); } play(POLY, e, 14, 104, o); e.clear();
+    // 3 pad: chords bound to each other
+    { const int ch[4][5] = {{45, 57, 64, 67, 71}, {41, 57, 60, 64, 69}, {36, 55, 60, 64, 71}, {43, 55, 59, 62, 69}}; for (int k = 0; k < 4; ++k) for (int q = 0; q < 5; ++q) n(e, k * 6 + q * .08, k == 3 ? 7 : 6.15, ch[k][q], .72f); } play(PAD, e, 21, 80, o);
+    FILE* f = fopen(c > 1 ? a[1] : "demo.wav", "wb"); const uint32_t bytes = (uint32_t) o.size() * 3, rate = 48000, by = rate * 6, fl = 16, tot = 36 + bytes; const uint16_t pcm = 1, chn = 2, al = 6, bits = 24; fwrite("RIFF", 1, 4, f); fwrite(&tot, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f); fwrite(&fl, 4, 1, f); fwrite(&pcm, 2, 1, f); fwrite(&chn, 2, 1, f); fwrite(&rate, 4, 1, f); fwrite(&by, 4, 1, f); fwrite(&al, 2, 1, f); fwrite(&bits, 2, 1, f); fwrite("data", 1, 4, f); fwrite(&bytes, 4, 1, f);
+    for (float x : o) { const int v = (int) (clamp(x, -1, 1) * 8388607.f); const unsigned char q[3] = {(unsigned char) v, (unsigned char) (v >> 8), (unsigned char) (v >> 16)}; fwrite(q, 1, 3, f); } fclose(f); }
