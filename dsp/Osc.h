@@ -112,12 +112,13 @@ struct Osc {
         }
         return sm.run(x, bl);
     }
-    // 1 to 9 saws, evenly fanned out, the outer ones a little softer
+    // 1 to 9 saws, all equally loud. Measured on a real one: the first pair sits 2, 6.3, 20 and 62 cents out at spread 32, 64, 96
+    // and 127, an even exponential. Where the further pairs sit is still an estimate.
     float hyper(float inc, float density, float spread, float sub, float& width) {
-        static const float fan[9] = {0, -.31f, .29f, -.57f, .61f, -.80f, .78f, -1.f, 1.f};
-        const float n = 1 + 8 * density, det = spread * spread * .052f + spread * .004f; float a = 0, s = 0, e = 0; width = 0; wrapped = -1;
+        static const float fan[9] = {0, -1.f, 1.f, -.52f, .47f, -.77f, .81f, -.27f, .24f};
+        const float n = 1 + 8 * density, det = .0365f * std::exp(-4.6f * (1 - spread)); float a = 0, s = 0, e = 0; width = 0; wrapped = -1;
         for (int i = 0; i < 9; ++i) {
-            const float g = clamp(n - (float) i, 0, 1) * (i ? .86f : 1.f); if (g <= 0) break;
+            const float g = clamp(n - (float) i, 0, 1); if (g <= 0) break;
             const float d = inc * (1 + fan[i] * det); sph[i] += d; float x = 0;
             if (sph[i] >= 1) { sph[i] -= 1; bl.step(2 * g * (1 - sub), clamp(sph[i] / d, 0, 1)); if (!i) wrapped = clamp(sph[i] / d, 0, 1); }
             x = saw(sph[i]); const float v = x * g; a += v; width += v * fan[i];
