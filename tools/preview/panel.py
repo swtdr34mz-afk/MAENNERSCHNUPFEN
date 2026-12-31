@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Draws the panel as the plugin will: material, print, then the rendered parts. Lengths are panel units (2560 x 1080).
-   python3 tools/preview/panel.py OUT.png"""
+   python3 tools/preview/panel.py OUT.png     the preview
+   python3 tools/preview/panel.py --export    what the plugin draws from: res/panel.jpg (no pointers, no light, an empty display),
+                                              res/case.jpg, res/led.png and src/Layout.h (where everything sits, in this file's order)"""
 import sys, math, os, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
 R = os.path.dirname(os.path.abspath(__file__)) + "/../../"
 W, H, S = 2560, 1080, 2
+EXPORT = sys.argv[1] == "--export"
 rnd = random.Random(7); npr = np.random.default_rng(7)
 _f = {}
 def font(size, wt=600, wd=112):
@@ -45,6 +48,9 @@ mix = Rm(); ImageDraw.Draw(mix).rectangle([1657 * S, 140 * S, 1825 * S, 988 * S]
 def lay(mask, tex):
     global img
     a = (np.asarray(mask).astype(np.float32) / 255)[..., None]; img = img * (1 - a) + tex * a
+if EXPORT:
+    cs = np.clip(img, 0, 255).astype(np.uint8)
+    Image.fromarray(cs).resize((W, H), Image.LANCZOS).save(R + "res/case.jpg", quality=82)
 lay(inner, powder((41, 45, 46), 1.5, .42)); lay(mix, powder((121, 129, 132), 1.6, .26))
 paint = Image.new("RGBA", (w, h), (0, 0, 0, 0)); D = ImageDraw.Draw(paint)
 WHT, GRY, CHIP, DARK = (228, 231, 231, 255), (152, 160, 162, 255), (98, 107, 110, 255), (38, 42, 43, 255)
@@ -94,7 +100,7 @@ btn(497, 244, "EDIT", None, 54); btn(569, 244, "ENV", None, 54); btn(684, 244, "
 for i in range(5):
     y = 180 + i * 29.5; leds.append((740, y, i == 1)); p = [[(-9 + k, -6 * math.sin(k / 18 * 2 * math.pi)) for k in range(19)], [(-9, 6), (0, -6), (9, 6)], [(-9, 6), (-9, -6), (9, 6)], [(-9, 6), (-9, -6), (1, -6), (1, 6), (9, 6)]]
     if i < 4: D.line([((768 + a) * S, (y + b) * S) for a, b in p[i]], fill=WHT, width=int(2.4 * S), joint="curve")
-    else: text(757, y, "WAVE", 17.8, WHT, 620, 100, "lm")
+    else: text(757, y, "RND", 17.8, WHT, 620, 100, "lm")
 knob(868, R1, "RATE", .58)
 for x, n, it, on in ((497, "LFO 1", ["OSC 1", "OSC 2/3", "PW", "RESO", "GAIN", "ASSIGN"], {1}), (684, "LFO 2", ["CUTOFF 1", "CUTOFF 2", "SHAPE", "FM AMT", "PAN", "ASSIGN"], {0, 2})):
     chip(x - 35, 372, x + 35); text(x, 372, n, 18.5); btn(x, R2, "SELECT"); lst(x + 57, 343, it, on)
@@ -105,8 +111,8 @@ for x, n, v, lo, hi, m in ((1042, "SHAPE", .62, "WAVE", "PULSE", 0), (1208, "WAV
 frame(976, 331, 1210, 357)
 for i, x in enumerate((1002, 1080, 1156)): leds.append((x - 6, 344, i == 0)); text(x + 7, 344, f"OSC {i+1}", 17, WHT, 620, 92, "lm")
 btn(1010, R2, "SELECT"); btn(1082, R2, "MODEL"); btn(1154, R2, "OSC3 ON"); leds.append((1154, 378, True))
-lst(1232, 343, ["CLASSIC", "HYPER", "WAVE", "GRAIN", "FORMANT"], {3}, 31, 78)
-btn(1375, R2, "MONO", False); btn(1447, R2, "SYNC", True); knob(1552, R2 - 14, "FM AMOUNT", .33)
+lst(1232, 343, ["CLASSIC", "HYPER", "WAVE", "GRAIN", "FORMANT"], {3}, 31, 72)
+btn(1367, R2, "MONO", False); btn(1439, R2, "SYNC", True); knob(1552, R2 - 14, "FM AMOUNT", .33)
 # --- mixer
 knob(1740, R1, "OSC BALANCE", .5, "1", "2", mark=1); knob(1740, 412, "SUB OSC", .45); knob(1740, 680, "OSC VOLUME", .72); knob(1740, 878, "NOISE", .1)
 # --- filters
@@ -137,7 +143,7 @@ def arrows(y, s):
 for y, a, b in ((579, None, "PRESET"), (692, "PANEL", "SOUND"), (805, None, "PAGE"), (918, None, "VALUE")):
     btn(1532, y, a, None, 53); btn(1604, y, b if a else None, None, 53)
     if not a: arrows(y + 53, b)
-for x, n in ((1037, "TABLE"), (1204, "INDEX"), (1370, "SMOOTH")): knob(x, 888, n, {1037: .3, 1204: .62, 1370: .45}[x], "–", "+")
+for x, n in ((1037, "VALUE 1"), (1204, "VALUE 2"), (1370, "VALUE 3")): knob(x, 888, n, {1037: .3, 1204: .62, 1370: .45}[x], "–", "+")
 # --- names
 text(66, 66, "MÄNNERSCHNUPFEN", 60, WHT, 800, 125, "lm")
 def germ(cx, cy, r, col):
@@ -173,13 +179,13 @@ PL = (940, 560, 1472, 812); LC = (968, 580, 1444, 756)
 soft(PL, 16, 3, (0, 0, 0, 200)); soft(PL, 16, 1, (150, 150, 148, 70), 0, 1.5)
 dd = ImageDraw.Draw(base); dd.rounded_rectangle([c * S for c in PL], 15 * S, fill=(15, 17, 18, 255))
 pw, ph = 238, 88; L = Image.new("L", (pw, ph), 0); g = ImageDraw.Draw(L); g.fontmode = "1"; J = lambda z: ImageFont.truetype(R + "fonts/Jersey10-Regular.ttf", z)
-g.text((4, 0), "39.2  I'M DYING, HONEY", font=J(20), fill=255); g.text((pw - 4, 1), "PAD", font=J(20), fill=255, anchor="ra"); g.line([2, 20, pw - 3, 20], fill=255)
+if not EXPORT: g.text((4, 0), "39.2  I'M DYING, HONEY", font=J(20), fill=255); g.text((pw - 4, 1), "PAD", font=J(20), fill=255, anchor="ra"); g.line([2, 20, pw - 3, 20], fill=255)
 N = pw - 8; prev = None
-for i in range(N):
+for i in range(0 if EXPORT else N):
     p = i / N * 3 * 2 * math.pi; gr = math.exp(-((i % 76 - 30) / 17) ** 2); y = 41 - 15 * gr * math.sin(p * 5.0) - 3 * math.sin(p)
     if prev: g.line([3 + i, prev, 4 + i, y], fill=255)
     prev = y
-for x, a, b in ((40, "Table", "Fever 7"), (119, "Index", "62"), (198, "Smooth", "45")): g.text((x, 59), a, font=J(15), fill=255, anchor="ma"); g.text((x, 71), b, font=J(18), fill=255, anchor="ma")
+for x, a, b in () if EXPORT else ((40, "Table", "Fever 7"), (119, "Shape", "62"), (198, "Wave", "45")): g.text((x, 59), a, font=J(15), fill=255, anchor="ma"); g.text((x, 71), b, font=J(18), fill=255, anchor="ma")
 lw, lh = (LC[2] - LC[0]) * S, (LC[3] - LC[1]) * S; on = np.asarray(L.resize((lw, lh), Image.NEAREST)).astype(np.float32) / 255
 gx = (np.arange(lw) % (lw / pw) < .55).astype(np.float32); gy = (np.arange(lh) % (lh / ph) < .55).astype(np.float32); grid = np.maximum(gx[None], gy[:, None])
 u, v = np.meshgrid(np.linspace(0, 1, lw), np.linspace(0, 1, lh)); back = (.92 + .10 * np.exp(-((u - .5) ** 2 * 3 + (v - .5) ** 2 * 3)))[..., None] * np.array((163, 196, 197), np.float32)
@@ -197,7 +203,9 @@ B = [part(f"button{i}", 130) for i in range(3)]; K = [part(f"knob{i}", 50 * 4.4)
 def put(i, cx, cy): base.alpha_composite(i, (round(cx * S - i.width / 2), round(cy * S - i.height / 2)))
 for n, (x, y) in enumerate(btns): put(B[(n * 7 + 1) % 3].rotate(rnd.uniform(-.35, .35), Image.BICUBIC), x + 6 + rnd.uniform(-.4, .4), y + 6 + rnd.uniform(-.4, .4))
 for n, (x, y, v) in enumerate(knobs):
-    put(K[(n * 5 + n // 4) % 4], x + 27.5, y + 27.5); a = math.radians(-150 + 300 * v); q = 4
+    put(K[(n * 5 + n // 4) % 4], x + 27.5, y + 27.5)
+    if EXPORT: continue
+    a = math.radians(-150 + 300 * v); q = 4
     p = Image.new("RGBA", (110 * S * q // 2, 110 * S * q // 2), (0, 0, 0, 0)); pd = ImageDraw.Draw(p); c = p.width / 2; k = S * q / 2
     for wd, col, o in ((10.5, (0, 0, 0, 120), 1.2), (8.6, (150, 152, 150, 255), .0), (6.4, (216, 217, 212, 255), -.5)):
         x0, y0, x1, y1 = [c + z * k + o * k for z in (4 * math.sin(a), -4 * math.cos(a), 35 * math.sin(a), -35 * math.cos(a))]
@@ -205,6 +213,7 @@ for n, (x, y, v) in enumerate(knobs):
         for X0, Y0 in ((x0, y0), (x1, y1)): pd.ellipse([X0 - r, Y0 - r, X0 + r, Y0 + r], fill=col)
     put(p.resize((110 * S, 110 * S), Image.LANCZOS), x, y)
 glow = np.zeros((h // 4, w // 4), np.float32)
+if EXPORT: LED = leds; leds = [(x, y, False) for x, y, _ in leds]
 for x, y, o in leds:
     put(L1 if o else L0, x, y)
     if o:
@@ -226,4 +235,22 @@ for _ in range(26):
     if free(x, y) and free(x + l * math.cos(a), y + l * math.sin(a)): e.line([x * S, y * S, (x + l * math.cos(a)) * S, (y + l * math.sin(a)) * S], fill=rnd.randint(18, 42), width=1)
 dm = np.asarray(E.filter(ImageFilter.GaussianBlur(.7))).astype(np.float32)[..., None] / 255; F = F * (1 - dm) + np.array((.80, .79, .75)) * dm
 bx = np.minimum(xx * W, W - xx * W); by = np.minimum(yy * H, H - yy * H); side = np.clip(1 - bx / 26, 0, 1); F *= (1 - .55 * side ** 2)[..., None]; F += (.10 * np.exp(-((bx - 30) / 5) ** 2))[..., None]; F += (.12 * np.exp(-((yy * H - 3) / 2.2) ** 2))[..., None]; F *= (1 - .5 * np.clip(1 - (H - yy * H) / 9, 0, 1))[..., None]
-full = Image.fromarray(np.clip(F * 255 + npr.uniform(-.5, .5, F.shape), 0, 255).astype(np.uint8)); full.save("/tmp/full.png"); full.resize((W, H), Image.LANCZOS).save(sys.argv[1])
+full = Image.fromarray(np.clip(F * 255 + npr.uniform(-.5, .5, F.shape), 0, 255).astype(np.uint8))
+if EXPORT:
+    full.save(R + "res/panel.jpg", quality=88, subsampling=0)
+    # a lamp that is on, with its light on the panel: 200 units wide, straight alpha
+    n = 400; yq, xq = np.mgrid[0:n, 0:n].astype(np.float32); d2 = ((xq - n / 2 + .5) ** 2 + (yq - n / 2 + .5) ** 2) / S / S; e = np.clip((98 - np.sqrt(d2)) / 30, 0, 1); e = e * e * (3 - 2 * e)
+    a = np.clip(sum(k * np.exp(-d2 / (2 * q * q)) for k, q in ((.95, 5.5), (.42, 13), (.13, 30))) * e, 0, 1) * .93; col = np.zeros((n, n, 3), np.float32) + np.array((255, 62, 62)); hot = np.clip(np.exp(-d2 / (2 * 3.9 ** 2)) * 1.05, 0, 1)[..., None]; col = col * (1 - hot) + np.array((255, 222, 208)) * hot
+    lp = np.asarray(L1.resize((40 * S, 40 * S))).astype(np.float32); o = n // 2 - 40; sub = slice(o, o + 80); la = lp[..., 3:] / 255 * np.clip((9.5 - np.sqrt(d2[sub, sub])) / 1.5, 0, 1)[..., None]
+    ca = np.concatenate([col, a[..., None] * 255], -1); base_a = la[..., 0]; A2 = ca[sub, sub, 3] / 255; Ao = A2 + base_a * (1 - A2); ca[sub, sub, :3] = (ca[sub, sub, :3] * A2[..., None] + lp[..., :3] * (base_a * (1 - A2))[..., None]) / np.maximum(Ao, 1e-4)[..., None]; ca[sub, sub, 3] = Ao * 255
+    Image.fromarray(np.clip(ca, 0, 255).astype(np.uint8)).save(R + "res/led.png")
+    f = lambda q: ", ".join("{%g, %g}" % (x[0], x[1]) for x in q)
+    open(R + "src/Layout.h", "w").write("// made by tools/preview/panel.py --export: where everything sits, in panel units, in the order of that file\n#pragma once\nstruct At { float x, y; };\nconstexpr int PANEL_W = %d, PANEL_H = %d;\nstatic const At KNOBS[] = {%s};\nstatic const At BTNS[] = {%s};\nstatic const At LEDS[] = {%s};\nconstexpr float LCD_X = %d, LCD_Y = %d, LCD_W = %d, LCD_H = %d;\n" % (W, H, f(knobs), f(btns), f(LED), LC[0], LC[1], LC[2] - LC[0], LC[3] - LC[1]))
+    # the display's letters as dots
+    from fontTools.ttLib import TTFont
+    ft = TTFont(R + "fonts/Jersey10-Regular.ttf"); cm = ft.getBestCmap(); pf = ImageFont.truetype(R + "fonts/Jersey10-Regular.ttf", 1400 / 75 * 8); rows = []
+    for c in list(range(32, 127)) + [0xC4, 0xD6, 0xDC, 0xDF, 0xE4, 0xF6, 0xFC]:
+        adv = max(1, round(ft["hmtx"][cm[c]][0] / 75)); g8 = Image.new("L", (16 * 8, 16 * 8), 0); ImageDraw.Draw(g8).text((8, 12 * 8), chr(c), font=pf, fill=255, anchor="ls"); q = np.asarray(g8)[4::8, 4::8] > 127
+        rows.append("{%d, {%s}}" % (adv, ", ".join(str(sum(1 << k for k in range(15) if q[r][k + 1])) for r in range(16))))
+    open(R + "src/PixelFont.h", "w").write("// made by tools/preview/panel.py --export from Jersey 10 (SIL Open Font License, fonts/): 32..126, then the umlauts; 16 rows a letter, base line under row 11\n#pragma once\n#include <cstdint>\nstruct Glyph { uint8_t adv; uint16_t row[16]; };\nstatic const Glyph GLYPHS[] = {\n" + ",\n".join(rows) + "};\n")
+else: full.save("/tmp/full.png"); full.resize((W, H), Image.LANCZOS).save(sys.argv[1])

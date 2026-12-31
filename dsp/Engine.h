@@ -23,7 +23,7 @@ public:
     int active() const; float p[NPARAM]{}, lfoOut[3]{}; bool arpBeat = false;
 private:
     std::shared_ptr<const Bank> bank; float target[NPARAM]{}, slow[NPARAM]{}; Voice v[POOL]; Fx fx; double sr = 48000; int count = 0, idle = 0; float mw = 0, mwS = 0, tune = 0, cb[16]{}, cp[16]{}, cs[16]{}; bool ped = false, mpe_ = false; Rng rng; Lfo l3, g1, g2; double tempo_ = 120;
-    std::vector<int> held; std::vector<float> heldV; std::vector<int> latched; int arpPos = 0; std::vector<int> arpNow; double arpClock = 0; long arpStep = -1; bool arpWas = false, fromHold = false; float last = 60;
+    std::vector<int> held; std::vector<float> heldV; std::vector<int> latched; int arpPos = 0; std::vector<int> arpNow, chord; double arpClock = 0; long arpStep = -1; bool arpWas = false, fromHold = false; float last = 60;
     void start(int note, float vel, int chan, bool legato); void stop(int note, int chan); void arpTick(int n, double bpm, double ppq); void render(Voice& q, float* L, float* R, int n);
 };
 }
