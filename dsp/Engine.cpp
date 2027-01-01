@@ -8,7 +8,8 @@ static float cube(float x) { return x * std::fabs(x) * std::fabs(x); }
 float Lfo::run(float inc, int shape, float c, bool env, Rng& r) {
     if (!done) ph += inc;
     if (ph >= 1) { if (env) { ph = .99999f; done = true; } else ph -= std::floor(ph); a = b; b = r.bi(); }
-    const float q = env && shape < 2 ? ph * .5f + (shape == 1 ? .75f : 0) : ph; float x = 0;
+    const float q = env && shape == 0 ? ph * .5f : env && shape == 1 ? ph + .75f : ph;      // as an envelope: once up and down again
+    float x = 0;
     switch (shape) {
         case 0: { x = std::sin(TAU * q); if (c < 0) { const float t = std::asin(x) * (2 / PI); x = lerp(x, t, -c); } else if (c > 0) x = std::tanh(x * (1 + 14 * c * c)) / std::tanh(1 + 14 * c * c); break; }
         case 1: { float w = q + .25f; w -= std::floor(w); const float m = clamp(.5f + .5f * c, .01f, .99f); x = w < m ? 2 * w / m - 1 : 1 - 2 * (w - m) / (1 - m); break; }
@@ -94,21 +95,22 @@ static constexpr int ATONCE[] = {fa, fd, fsl, fr, aa, ad, asl, ar, punch, phinit
 bool Engine::switched() const { for (int i : SWITCHES) if (p[i] != target[i]) return true; return false; }
 
 // one control step of one voice; the oscillators inside run at twice the rate
+
 void Engine::render(Voice& q, float* L, float* R, int n) {
     const float s1 = (float) sr, s2 = s1 * 2, ctl = (float) n / s1; const float* P = p; const Bank& B = *bank;
     q.age += ctl; if (q.gate || !mpe_) { const int c = q.chan & 15; q.bend += (cb[c] - q.bend) * .35f; q.press += (std::max(cp[c], cp[0]) - q.press) * .25f; q.slide += (cs[c] - q.slide) * .25f; }
     // --- modulation, once per step
-    float d[NDST]{}; auto rate = [&](int r, int c, float m) { const float cl = CLK[(int) P[c]]; return cl > 0 ? ctl * (float) (tempo_ / 60) / cl : ctl * secs(clamp(P[r] + m, 0, 1), .02f, 3000) * (1 + q.rnd * .02f); };
+    float d[NDST]{}; auto rate = [&](int r, int c, float m) { const float cl = CLK[(int) P[c]]; return cl > 0 ? ctl * (float) (tempo_ / 60) / cl : ctl * secs(clamp(P[r] + m, 0, 1), .005f, 8800) * (1 + q.rnd * .02f); };
     float src[NSRC] = {0, q.vel, ((float) q.note - 60) / 36, mwS, q.press, q.bend, q.fe.v, q.ae.v, q.l1.out, q.l2.out, l3.out, q.rnd, q.slide * 2 - 1};
     auto matrix = [&] { for (auto& x : d) x = 0; for (int m = 0; m < 6; ++m) { const int b = m1src + m * SLOT; const float s = src[(int) P[b]]; if (s != 0) for (int t = 0; t < 3; ++t) d[(int) P[b + 1 + t * 2]] += s * P[b + 2 + t * 2]; }
         d[(int) P[l1dst]] += src[S_LFO1] * P[l1amt]; d[(int) P[l2dst]] += src[S_LFO2] * P[l2amt]; const float f3 = P[l3fade] > .01f ? clamp(q.age / (P[l3fade] * P[l3fade] * 6), 0, 1) : 1.f; d[(int) P[l3dst]] += src[S_LFO3] * f3 * clamp(P[l3amt] + d[D_L3D], -1, 1); };
     matrix(); src[S_LFO1] = P[l1poly] > .5f || P[l1env] > .5f ? q.l1.run(rate(l1rate, l1clk, d[D_L1R]), (int) P[l1shape], P[l1cont], P[l1env] > .5f, rng) : g1.out; src[S_LFO2] = P[l2poly] > .5f || P[l2env] > .5f ? q.l2.run(rate(l2rate, l2clk, d[D_L2R]), (int) P[l2shape], P[l2cont], P[l2env] > .5f, rng) : g2.out; matrix();
     const float l1 = src[S_LFO1], l2 = src[S_LFO2], fe0 = q.fe.v;
     q.glide += ((float) q.note - q.glide) * (P[porta] > .001f ? coef(.35f * secs(P[porta], .008f, 260), 1 / ctl) : 1);
-    const float ud = clamp(P[udet] + d[D_UDET], 0, 1), base = q.glide + P[octave] * 12 + (q.chan ? q.bend * 48 + cb[0] * P[bend_] : q.bend * P[bend_]) + q.off + q.uni * ud * ud * .6f + cube(d[D_PITCH]) * 48;
+    const float ud = clamp(P[udet] + d[D_UDET], 0, 1), base = q.glide + P[octave] * 12 + (q.chan ? q.bend * 48 + cb[0] * P[bend_] : q.bend * P[bend_]) + q.off + q.uni * ud * ud * .508f + cube(d[D_PITCH]) * 48;
     auto hz = [&](float note) { return clamp(440 * std::exp2((note - 69) / 12), 4, s1 * .47f); };
-    const float n1 = base + P[o1semi] + cube(P[l1o1]) * 24 * l1 + cube(d[D_P1]) * 48, n2 = base + P[o2semi] + cube(P[l1o2]) * 24 * l1 + P[o2detune] * P[o2detune] * .9f + cube(P[envp2]) * 48 * fe0 + cube(d[D_P2]) * 48, n3 = base + P[o3semi] + cube(P[l1o2]) * 24 * l1 - P[o3detune] * P[o3detune] * .9f + cube(d[D_P3]) * 48;
-    const float i1 = hz(n1) / s2, i2 = hz(n2) / s2, i3 = hz(n3) / s2, vs = P[velshape] * (q.vel - .5f), sh1 = clamp(P[o1shape] + P[l2sh] * l2 + vs + d[D_SHAPE1], 0, 1), sh2 = clamp(P[o2shape] + P[l2sh] * l2 + vs + d[D_SHAPE2], 0, 1), w1 = clamp(P[o1wave] + P[l1pw] * l1 + d[D_WAVE1], 0, 1), w2 = clamp(P[o2wave] + P[l1pw] * l1 + d[D_WAVE2], 0, 1), w3 = clamp(P[o3wave] + P[l1pw] * l1, 0, 1);
+    const float n1 = base + P[o1semi] + cube(P[l1o1]) * 24 * l1 + cube(d[D_P1]) * 48, n2 = base + P[o2semi] + cube(P[l1o2]) * 24 * l1 + P[o2detune] * P[o2detune] * 1.37f + cube(P[envp2]) * 48 * fe0 + cube(d[D_P2]) * 48, n3 = base + P[o3semi] + cube(P[l1o2]) * 24 * l1 - P[o3detune] * P[o3detune] * 1.37f + cube(d[D_P3]) * 48;
+    const float i1 = hz(n1) / s2, i2 = hz(n2) / s2, i3 = hz(n3) / s2, vs = P[velshape] * (q.vel - .5f), sh1 = clamp(P[o1shape] + P[l2sh] * l2 + vs + d[D_SHAPE1], 0, 1), sh2 = clamp(P[o2shape] + P[l2sh] * l2 + vs + d[D_SHAPE2], 0, 1), w1 = clamp(P[o1wave] + P[l1pw] * .5f * l1 + d[D_WAVE1], 0, 1), w2 = clamp(P[o2wave] + P[l1pw] * .5f * l1 + d[D_WAVE2], 0, 1), w3 = clamp(P[o3wave] + P[l1pw] * .5f * l1 + d[D_WAVE2], 0, 1);
     const float fm_ = clamp(P[fm] + P[l2fm] * l2 + P[envfm] * fe0 + P[velfm] * q.vel + d[D_FM], 0, 1), bal = clamp(P[balance] + d[D_BAL], -1, 1), f1o = (P[o1formant] + d[D_FORM1] * 24) / 12, f2o = (P[o2formant] + d[D_FORM2] * 24) / 12, r1 = std::exp2(f1o + w1 * 2), r2 = std::exp2(f2o + w2 * 2), z1 = 420 * std::exp2(f1o + w1 * 2), z2 = 420 * std::exp2(f2o + w2 * 2);
     const int m1 = (int) P[o1model], m2 = (int) P[o2model]; const float a1 = std::sqrt(.5f * (1 - bal)), a2 = std::sqrt(.5f * (1 + bal)), a3 = P[o3on] > .5f ? P[o3vol] * .7f : 0, sb_ = clamp(P[sub] + d[D_SUB], 0, 1), hsub1 = m1 == 1 ? sb_ : 0, hsub2 = m2 == 1 ? sb_ : 0, subv = m1 != 1 ? sb_ * .8f : 0; const bool syn = P[oscsync] > .5f; const float hs = syn ? std::exp2(fm_ * 3) : 1;
     const float ov = clamp(P[oscvol] + d[D_OSCVOL] + P[l1gain] * l1, -1, 1), og = ov < 0 ? (1 + ov) * (1 + ov) : 1, up = std::max(0.f, ov), drv = 1 + 2 * up + 15 * up * up, mka = 1 / std::pow(drv, .22f); const int st = (int) P[sat]; static const float MK[13] = {0, .32f, .02f, .10f, .10f, .10f, 0, .95f, 0, 0, 0, 0, 0}; const float mk = 1 / std::pow(drv, MK[st]);   // turned up, it gets thicker and about 3 dB louder, like an amp
@@ -119,8 +121,8 @@ void Engine::render(Voice& q, float* L, float* R, int n) {
     auto g_ = [&](float c, float rate_) { return std::tan(PI * clamp(75.3f * std::exp2(clamp(c, -40, 140) * .0655f) / rate_, .0001f, rate_ > s1 * 1.5f ? .249f : .4985f)); };
     const float rm = P[l1res] * l1 + d[D_RES], rs1 = clamp(P[res1] + rm, 0, 1), rs2 = clamp((tw ? P[res1] : P[res2]) + rm, 0, 1); auto dampOf = [](float r) { return 1.3666f * std::pow(1 - r, 1.35f) + .035f; }; const float kk1 = dampOf(rs1), kk2 = dampOf(rs2), so1 = rs1 * rs1 * .012f, so2 = rs2 * rs2 * .012f, lk1 = rs1 * 4.15f, fb = clamp(P[fbal] + d[D_FBAL], -1, 1), c1_ = 1 / (1 + rs1 * rs1 * .75f), c2_ = 1 / (1 + rs2 * rs2 * .75f);
     // --- envelopes: seconds into coefficients
-    auto ac = [&](float x) { return 1.f / std::max(5.f, secs(x, .0004f, 20000) * s1); }; auto dc = [&](float x) { return coef(secs(x, .003f, 7000) * .24f, s1); }; auto sl = [&](float x) { return std::fabs(x) < .01f ? 0.f : (x > 0 ? 1.f : -1.f) / (secs(1 - std::fabs(x), .05f, 400) * s1); };
-    const float fA = ac(P[fa]), fD = dc(P[fd]), fS = P[fs], fL = sl(P[fsl]), fR = dc(P[fr]), aA = ac(P[aa]), aD = dc(P[ad]), aS = P[as], aL = sl(P[asl]), aR = q.dying ? coef(.0011f, s1) : dc(P[ar]), snD = 1 - coef(.0016f, s1), boD = 1 - coef(.013f, s1), pu = clamp(P[punch] + d[D_PUNCH], 0, 1);
+    auto ac = [&](float x) { return 1.f / std::max(5.f, secs(x, .0004f, 20000) * s1); }; auto dc = [&](float x) { return coef(.0015f + 17 * std::pow(x, 3.05f), s1); }; /* measured: loudness falls with 40 ms at 23 of 127, 45 ms at 25 */ auto sl = [&](float x) { return std::fabs(x) < .01f ? 0.f : (x > 0 ? 1.f : -1.f) / (secs(1 - std::fabs(x), .65f, 150) * s1); };
+    const float fA = ac(P[fa]), fD = dc(P[fd]), fS = P[fs], fL = sl(P[fsl]), fR = dc(P[fr]), aA = ac(P[aa]), aD = dc(P[ad]), aS = std::pow(P[as], .385f) /* so that half the knob is half the loudness */, aL = sl(P[asl]), aR = q.dying ? coef(.0011f, s1) : dc(P[ar]), snD = 1 - coef(.0016f, s1), boD = 1 - coef(.013f, s1), pu = clamp(P[punch] + d[D_PUNCH], 0, 1);
     const float pan = clamp(q.pan * P[uspread] + P[l2pan] * l2 + d[D_PAN], -1, 1), ve = P[velvol] >= 0 ? 1 - P[velvol] * (1 - q.vel) : 1 + P[velvol] * q.vel, am = ve * clamp(1 + d[D_AMP], 0, 2) * .30f / std::sqrt(std::max(1.f, P[unison] * .75f)), gl = std::cos((pan + 1) * PI / 4) * am * 1.414f, gr = std::sin((pan + 1) * PI / 4) * am * 1.414f; if (q.fresh) { q.gL = gl; q.gR = gr; q.fresh = false; } const float dl = (gl - q.gL) / (float) n, dr = (gr - q.gR) / (float) n;
     const float nc = P[ncolor], nzl = coef(1.f / (TAU * 9000 * std::pow(.03f, std::max(0.f, -nc))), s2), fmd = fm_ * fm_ * 1.6f, nv = clamp(P[noise] + d[D_NOISE], 0, 1), nzg = nv * nv * 1.2f, rg = rt == 3 ? 0 : clamp(P[ring] + d[D_RING], 0, 1) * 1.3f; const int fmm = (int) P[fmmode]; float g1_ = 0, g2_ = 0;
     // --- the saturation stage: curves, or one of the small filters and reducers
@@ -151,11 +153,13 @@ void Engine::process(float* L, float* R, int n, double bpm, double ppq) {
     const int STEP = 16; rampLeft = n; tempo_ = bpm = std::max(20., bpm); for (int at = 0; at < n; at += STEP) {
         const int m = std::min(STEP, n - at); const float c = 1 - std::pow(.935f, (float) m / 16), cs_ = 1 - std::pow(.965f, (float) m / 16);
         const float part = rampLeft > m ? (float) m / (float) rampLeft : 1.f; rampLeft = std::max(0, rampLeft - m);      // a knob's way is spread over the host's whole block
-        const bool sw = switched(), alive = active() > 0; if (sw && alive && dip > 0) dip = std::max(0.f, dip - (float) m / (.003f * (float) sr)); else { if (sw) for (int i : SWITCHES) p[i] = target[i]; if (dip < 1) dip = alive ? std::min(1.f, dip + (float) m / (.003f * (float) sr)) : 1; }
+        const bool sw = switched(), alive = active() > 0; if (sw && alive && dip > 0) dip = std::max(0.f, dip - (float) m / (.003f * (float) sr)); else { if (sw) { if (p[mode1] != target[mode1] || p[mode2] != target[mode2] || p[routing] != target[routing]) for (auto& q : v) { for (auto& a : q.f) for (auto& b : a) b = {}; q.lad = {}; }      // another kind of filter starts empty, or it rings with what the old one held
+            for (int i = 0; i < NPARAM; ++i) p[i] = aim[i] = target[i]; for (auto& q : v) q.fresh = true; } if (dip < 1)      // (all of it while it is silent: no knob has to travel afterwards)
+            dip = alive ? std::min(1.f, dip + (float) m / (.003f * (float) sr)) : 1; }
         for (int i : ATONCE) p[i] = aim[i] = target[i];
         for (int i = 0; i < NPARAM; ++i) { if (aim[i] != target[i]) aim[i] += (target[i] - aim[i]) * part; const float t = aim[i]; if (p[i] == t) continue; if (INFO[i].kind != LIN) { if (std::find(std::begin(SWITCHES), std::end(SWITCHES), i) == std::end(SWITCHES)) p[i] = aim[i] = target[i]; else aim[i] = target[i]; continue; } p[i] = std::fabs(t - p[i]) < 1e-5f * (INFO[i].hi - INFO[i].lo) ? t : p[i] + (t - p[i]) * (i >= dist || i == volume || i == cut1 || i == cut2 ? cs_ : c); }
         mwS += (mw - mwS) * .15f; const double q = ppq < 0 ? -1 : ppq + at * bpm / (60 * sr); arpTick(m, bpm, q); reconcile(); clock += m; const float ct = (float) m / (float) sr;
-        auto go = [&](Lfo& l, int r, int k, int s, int cn) { const float cl = CLK[(int) p[k]]; if (cl > 0 && q >= 0) { const float ph = (float) (std::fmod(q, (double) cl) / cl); if (ph < l.ph) l.ph = ph - 1e-6f + 1; else l.ph = ph; return l.run(0, (int) p[s], cn < 0 ? 0 : p[cn], false, rng); } return l.run(cl > 0 ? ct * (float) (bpm / 60) / cl : ct * secs(p[r], .02f, 3000), (int) p[s], cn < 0 ? 0 : p[cn], false, rng); };
+        auto go = [&](Lfo& l, int r, int k, int s, int cn) { const float cl = CLK[(int) p[k]]; if (cl > 0 && q >= 0) { const float ph = (float) (std::fmod(q, (double) cl) / cl); if (ph < l.ph) l.ph = ph - 1e-6f + 1; else l.ph = ph; return l.run(0, (int) p[s], cn < 0 ? 0 : p[cn], false, rng); } return l.run(cl > 0 ? ct * (float) (bpm / 60) / cl : ct * secs(p[r], .005f, 8800), (int) p[s], cn < 0 ? 0 : p[cn], false, rng); };
         lfoOut[0] = go(g1, l1rate, l1clk, l1shape, l1cont); lfoOut[1] = go(g2, l2rate, l2clk, l2shape, l2cont); lfoOut[2] = go(l3, l3rate, l3clk, l3shape, -1);
         for (int i = 0; i < m; ++i) L[at + i] = R[at + i] = 0;
         bool any = false; for (auto& w : v) if (w.ae.st) { any = true; render(w, L + at, R + at, m); }

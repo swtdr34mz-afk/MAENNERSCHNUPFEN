@@ -90,36 +90,46 @@ struct Bank {
     float table(int tab, float x, int lev, float ph) const { const float f = clamp(x, 0, 1) * (FRAMES - 1); int i = (int) f; if (i > FRAMES - 2) i = FRAMES - 2; return lerp(frame(tab, i).at(lev, ph), frame(tab, i + 1).at(lev, ph), f - (float) i); }
 };
 
-// a step of height h, a fraction d (0..1] of a sample ago: spread over this sample and the one before
-struct Blep { float cur = 0, nxt = 0; void step(float h, float d) { const float a = 1 - d; cur += h * .5f * d * d; nxt -= h * .5f * a * a; } };
-// returns the signal one sample late, so that the correction can reach back
-struct Smooth { float z = 0; float run(float naive, Blep& b) { const float o = z + b.cur; z = naive + b.nxt; b = {}; return o; } };
+// What a perfectly sharp step has too much of, compared with one that holds nothing above the audible band: ten samples
+// (at the doubled rate) of a windowed sinc, summed up. Everything that would fold back stays more than 80 dB down.
+struct StepTable {
+    static constexpr int HALF = 5, TAPS = 2 * HALF, PHASES = 128; float r[PHASES + 1][TAPS];
+    StepTable() {
+        const int F = 64, N = TAPS * PHASES; std::vector<double> S((size_t) N + 1); double sum = 0; auto i0 = [](double x) { double a = 1, t = 1; for (int k = 1; k < 24; ++k) { t *= x / (2 * k); a += t * t; } return a; };
+        auto ker = [&](double t) { const double u = t / HALF, sn = std::fabs(t) < 1e-9 ? 1 : std::sin(3.14159265358979 * t) / (3.14159265358979 * t); return std::fabs(u) >= 1 ? 0. : sn * i0(7.6 * std::sqrt(1 - u * u)) / i0(7.6); };
+        for (int i = 0; i < N; ++i) { S[(size_t) i] = sum; for (int j = 0; j < F; ++j) sum += ker(-HALF + (i + (j + .5) / F) / PHASES); } S[(size_t) N] = sum;
+        for (int p = 0; p <= PHASES; ++p) for (int k = 0; k < TAPS; ++k) { const int i = k * PHASES + p; r[p][k] = (float) (S[(size_t) std::min(i, N)] / sum - (k >= HALF ? 1. : 0.)); }      // from the step on, the naive one has it in full
+    }
+};
+inline const StepTable STEPS;
+// a step of height h, a fraction d (0..1] of a sample ago
+struct Blep { float q[StepTable::TAPS]{}; int at = 0; void step(float h, float d) { const float f = d * StepTable::PHASES; int p = (int) f; if (p >= StepTable::PHASES) p = StepTable::PHASES - 1; const float m = f - (float) p; const float *a = STEPS.r[p], *b = STEPS.r[p + 1]; for (int k = 0; k < StepTable::TAPS; ++k) { int i = at + k; if (i >= StepTable::TAPS) i -= StepTable::TAPS; q[i] += h * (a[k] + (b[k] - a[k]) * m); } } float take() { const float o = q[at]; q[at] = 0; if (++at == StepTable::TAPS) at = 0; return o; } };
+// returns the signal five samples late, so that the correction can reach back
+struct Smooth { float z[StepTable::HALF]{}; int at = 0; float run(float naive, Blep& b) { const float o = z[at] + b.take(); z[at] = naive; if (++at == StepTable::HALF) at = 0; return o; } };
 
 struct Osc {
-    float ph = 0; Smooth sm; Blep bl; float sph[9]{}, subph[9]{}; float gph = 0;
+    float ph = 0; Smooth sm; Blep bl; float sph[9]{}, subph[9]{}; float gph = 0, wWas = -1, fmWas = 0;
     // free-running like an analogue one, or (at >= 0) always from the same point, so that every note hits the same
-    void start(Rng& r, float at = -1) { ph = at < 0 ? r.uni() : at; for (int i = 0; i < 9; ++i) { const float g = at + (float) i * .6180f * at; sph[i] = at < 0 ? r.uni() : g - std::floor(g); subph[i] = at < 0 ? r.uni() : sph[i]; } gph = at < 0 ? r.uni() : ph * .5f; sm = {}; bl = {}; }
+    void start(Rng& r, float at = -1) { ph = at < 0 ? r.uni() : at; for (int i = 0; i < 9; ++i) { const float g = at + (float) i * .6180f * at; sph[i] = at < 0 ? r.uni() : g - std::floor(g); subph[i] = at < 0 ? r.uni() : sph[i]; } gph = at < 0 ? r.uni() : ph * .5f; sm = {}; bl = {}; wWas = -1; }
     float wrapped = -1;                                                // how long ago (in samples) this cycle began, or -1
 
     // shape below the middle: spectral wave into saw; above: saw into pulse
     static float saw(float p) { return 1 - 2 * p; }
     float classic(const Bank& b, float inc, float shape, float wave, float fm, float syncAgo) {
-        const float toPulse = clamp(shape * 2 - 1, 0, 1), toSpec = clamp(1 - shape * 2, 0, 1), w = .5f + .49f * wave;
-        const float gs = (1 - toPulse) * (1 - toSpec), gp = toPulse;
-        float before = ph; ph += inc; wrapped = -1;
-        auto val = [&](float p) { return gs * saw(p) + gp * (p < w ? 1.f : -1.f); };
+        const float toPulse = clamp(shape * 2 - 1, 0, 1), toSpec = clamp(1 - shape * 2, 0, 1), wTo = .5f + .499f * std::min(wave * 1.01f, 1.f), gs = (1 - toPulse) * (1 - toSpec), gp = toPulse; if (wWas < 0) { wWas = wTo; fmWas = fm; } const float w = wWas + (wTo - wWas) * .08f;      // (the width moves smoothly, and the pulse stays centred however thin it is)
+        auto fr = [](float x) { return x - std::floor(x); }; auto val = [&](float u, float pw) { const float p = fr(u); return gs * saw(p) + gp * ((p < pw ? 1.f : -1.f) + 1 - 2 * pw); };
+        auto spec = [&](float u) { const float q = fr(u), f = wave * (Bank::SPECTRAL - 1); int i = (int) f; if (i > Bank::SPECTRAL - 2) i = Bank::SPECTRAL - 2; const int l = levelFor(inc); return toSpec * lerp(b.sp[(size_t) i].at(l, q), b.sp[(size_t) i + 1].at(l, q), f - (float) i) * 1.25f; };
+        // the phase (bent by the FM, so it may run backwards) goes from u0 to u1 while the pulse's edge goes from w0 to w1:
+        // every edge that is met on the way, in whichever direction, is rounded where it lies between two samples
+        auto travel = [&](float u0, float w0, float u1, float w1, float len, float end) {
+            auto cross = [&](float r0, float r1, float h) { const float a = std::floor(r0), z = std::floor(r1); if (a == z) return; const float way = z > a ? 1.f : -1.f; int guard = 8; for (float c = way > 0 ? a + 1 : a; (way > 0 ? c <= z : c > z) && guard-- > 0; c += way) bl.step(h * way, clamp(end + (r1 - c) / (r1 - r0) * len, 1e-4f, 1)); };
+            if (gs + gp > 0) cross(u0, u1, 2 * (gs + gp)); if (gp > 0) cross(u0 - w0, u1 - w1, -2 * gp); };
+        const float before = ph; wrapped = -1;
         if (syncAgo >= 0) {                                            // the master restarts us part-way through this sample
-            float p0 = before + inc * (1 - syncAgo); p0 -= std::floor(p0); const float to = syncAgo * inc; bl.step(val(0) - val(p0), std::max(syncAgo, 1e-4f)); ph = to; wrapped = syncAgo;
-        } else {
-            if (before < w && ph >= w) bl.step(-2 * gp, clamp((ph - w) / inc, 0, 1));
-            if (ph >= 1) { ph -= 1; wrapped = clamp(ph / inc, 0, 1); bl.step(2 * gs + 2 * gp, wrapped); if (ph >= w) bl.step(-2 * gp, clamp((ph - w) / inc, 0, 1)); }
-        }
-        float x = val(ph);
-        if (std::fabs(fm) > 1e-6f || toSpec > 0) {
-            float q = ph + fm; q -= std::floor(q);
-            if (std::fabs(fm) > 1e-6f) { x = val(q); bl = {}; }
-            if (toSpec > 0) { const float f = wave * (Bank::SPECTRAL - 1); int i = (int) f; if (i > Bank::SPECTRAL - 2) i = Bank::SPECTRAL - 2; const int L = levelFor(inc); x += toSpec * lerp(b.sp[(size_t) i].at(L, q), b.sp[(size_t) i + 1].at(L, q), f - (float) i) * 1.25f; }
-        }
+            const float t = 1 - syncAgo, fmT = lerp(fmWas, fm, t), wT = lerp(wWas, w, t), uT = before + inc * t + fmT; travel(before + fmWas, wWas, uT, wT, t, syncAgo);
+            bl.step(val(fmT, wT) - val(uT, wT) + (toSpec > 0 ? spec(fmT) - spec(uT) : 0), std::max(syncAgo, 1e-4f)); ph = syncAgo * inc; travel(fmT, wT, ph + fm, w, syncAgo, 0); wrapped = syncAgo;
+        } else { travel(before + fmWas, wWas, before + inc + fm, w, 1, 0); ph = before + inc; if (ph >= 1) { ph -= 1; wrapped = clamp(ph / inc, 0, 1); } }
+        wWas = w; fmWas = fm; float x = val(ph + fm, w); if (toSpec > 0) x += spec(ph + fm);
         return sm.run(x, bl);
     }
     // 1 to 9 saws, all equally loud. Measured on a real one: the first pair sits 2, 6.3, 20 and 62 cents out at spread 32, 64, 96

@@ -5,7 +5,7 @@
 namespace mfs {
 // straight attack, exponential fall; the sustain can lean up or down
 struct Env { int st = 0; float v = 0; void on() { st = 1; } void off() { if (st) st = 4; }
-    float run(float a, float dc, float s, float sl, float rc) { switch (st) { case 1: v += a; if (v >= 1) { v = 1; st = 2; } break; case 2: v += (s - v) * dc; if (std::fabs(v - s) < .0015f) st = 3; break; case 3: if (sl != 0) v = clamp(v + sl, 0, 1); else v += (s - v) * .002f; break; case 4: v += (-.0006f - v) * rc; if (v <= 0) { v = 0; st = 0; } break; default: break; } return v; } };
+    float run(float a, float dc, float s, float sl, float rc) { switch (st) { case 1: v += a; if (v >= 1) { v = 1; st = 2; } break; case 2: v += (s - v) * dc; if (std::fabs(v - s) < .006f) st = 3; break; case 3: if (sl != 0) v = clamp(v + sl, 0, 1); else v += (s - v) * .002f; break; case 4: v += (-.0006f - v) * rc; if (v <= 0) { v = 0; st = 0; } break; default: break; } return v; } };
 // two-pole state variable filter; two of them in a row are, to 0.02 dB, what a real one measures
 struct Svf { float a = 0, b = 0; float run(float x, float g, float k, int mode, float soft) { const float d = 1 / (1 + g * (g + k)), hp = (x - (g + k) * a - b) * d, bp = g * hp + a, lo = g * bp + b; a = 2 * bp - a; b = 2 * lo - b; if (soft > 0) a /= 1 + soft * a * a; return mode == 0 ? lo : mode == 1 ? hp : mode == 2 ? bp * std::sqrt(k) : lo + hp; } };
 // the analog modes: a four-pole ladder without a delay in its loop, tapped at any pole; sings by itself at full resonance

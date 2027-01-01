@@ -20,6 +20,8 @@ static const char* const N_ARP[] = {"Up", "Down", "Up & Down", "Random", "As Pla
 static const char* const N_ARPRATE[] = {"1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32"};
 static const float ARPRATE[] = {1, .5f, 1.f / 3, .25f, 1.f / 6, .125f};
 static const char* const N_PAT[] = {"Straight", "Gallop", "Offbeat", "3-3-2", "Trance", "Stutter", "Dotted", "Broken"};
+static const char* const N_DLMODE[] = {"Simple", "Ping Pong 2:1", "Ping Pong 4:3", "Ping Pong 4:1", "Ping Pong 8:7"};
+static const float DLRATIO[] = {1, .5f, .75f, .25f, .875f};                          // how early the right side comes, against the left
 static const char* const N_SLICE[] = {"1/1", "1/2", "1/4", "1/8", "1/16", "1/3"};
 static const char* const N_ONOFF[] = {"Off", "On"};
 static const char* const N_POL[] = {"Positive", "Negative"};
@@ -53,7 +55,7 @@ enum Dst { D_OFF, D_PITCH, D_P1, D_P2, D_P3, D_SHAPE1, D_SHAPE2, D_WAVE1, D_WAVE
  X(chomix,"Chorus Mix",0,1,0,LIN,nullptr) X(chofb,"Chorus Feedback",-1,1,0,LIN,nullptr) X(chorate,"Chorus Rate",0,1,.3f,LIN,nullptr) X(chodepth,"Chorus Depth",0,1,.45f,LIN,nullptr) \
  X(phmix,"Phaser Mix",0,1,0,LIN,nullptr) X(phfb,"Phaser Feedback",-1,1,.4f,LIN,nullptr) X(phrate,"Phaser Rate",0,1,.2f,LIN,nullptr) X(phdepth,"Phaser Depth",0,1,.7f,LIN,nullptr) X(phfreq,"Phaser Frequency",0,1,.5f,LIN,nullptr) \
  X(atom,"Atomizer",0,1,0,SW,N_ONOFF) X(atomdiv,"Atomizer Slice",0,5,3,INT,N_SLICE) X(atommix,"Atomizer Mix",0,1,1,LIN,nullptr) \
- X(dlmix,"Delay Send",0,1,0,LIN,nullptr) X(dltime,"Delay Time",0,1,.45f,LIN,nullptr) X(dlclk,"Delay Clock",0,15,0,INT,N_CLK) X(dlfb,"Delay Feedback",0,1,.4f,LIN,nullptr) X(dlcol,"Delay Color",-1,1,-.2f,LIN,nullptr) \
+ X(dlmix,"Delay Send",0,1,0,LIN,nullptr) X(dltime,"Delay Time",0,1,.45f,LIN,nullptr) X(dlclk,"Delay Clock",0,15,0,INT,N_CLK) X(dlfb,"Delay Feedback",0,1,.4f,LIN,nullptr) X(dlcol,"Delay Color",-1,1,-.2f,LIN,nullptr) X(dlmode,"Delay Mode",0,4,1,INT,N_DLMODE) \
  X(rvmix,"Reverb Send",0,1,0,LIN,nullptr) X(rvtime,"Reverb Time",0,1,.5f,LIN,nullptr) X(rvdamp,"Reverb Damping",0,1,.4f,LIN,nullptr) X(rvsize,"Reverb Size",0,1,.7f,LIN,nullptr) \
  X(eqlo,"Low EQ",-16,16,0,LIN,nullptr) X(eqlof,"Low EQ Freq",0,1,.4f,LIN,nullptr) X(eqmid,"Mid EQ",-16,16,0,LIN,nullptr) X(eqmidf,"Mid EQ Freq",0,1,.5f,LIN,nullptr) X(eqmidq,"Mid EQ Q",0,1,.3f,LIN,nullptr) X(eqhi,"High EQ",-16,16,0,LIN,nullptr) X(eqhif,"High EQ Freq",0,1,.5f,LIN,nullptr) \
  X(limit,"Voice Limit",1,32,32,INT,nullptr)

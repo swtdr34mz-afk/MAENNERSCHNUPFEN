@@ -30,7 +30,7 @@ inline std::vector<PageDef> pagesOf(int menu, const std::atomic<int> *ui)
     case M_ARP: return {{"ARP", {arpmode, arpoct, arprate}, {"Mode", "Octaves", "Rate"}, G_ARP}, {"ARP", {arppat, arpgate, arpswing}, {"Pattern", "Gate", "Swing"}, G_ARP}, {"ARP", {tempo, hold, no}, {"Tempo", "Hold", ""}, G_ARP}};
     case M_KEY: return {{"KEYS", {keymode, porta, limit}, {"Key Mode", "Porta", "Voice Limit"}, G_BARS}, {"UNISON", {unison, udet, uspread}, {"Voices", "Detune", "Pan Spread"}, G_BARS}, {"KEYS", {ulfo, bend_, octave}, {"LFO Phase", "Bend Range", "Octave"}, G_BARS}};
     case M_FXA: switch (ui[Pr::U_FXA].load()) {
-        case 0: return {{"DELAY", {dlclk, dltime, dlcol}, {"Clock", "Time", "Color"}, G_BARS}, {"DELAY", {dlmix, dlfb, no}, {"Send", "Feedback", ""}, G_BARS}};
+        case 0: return {{"DELAY", {dlclk, dltime, dlcol}, {"Clock", "Time", "Color"}, G_BARS}, {"DELAY", {dlmix, dlfb, dlmode}, {"Send", "Feedback", "Mode"}, G_BARS}};
         case 1: return {{"REVERB", {rvsize, rvtime, rvdamp}, {"Size", "Time", "Damping"}, G_BARS}};
         case 2: return {{"LOW EQ", {eqlo, eqlof, no}, {"Gain", "Frequency", ""}, G_BARS}};
         case 3: return {{"MID EQ", {eqmid, eqmidf, eqmidq}, {"Gain", "Frequency", "Q"}, G_BARS}};
@@ -68,7 +68,7 @@ inline const std::vector<Group> &soundGroups()
         {5, "EQ", {{eqlo,"Low"},{eqlof,"Low Freq"},{eqmid,"Mid"},{eqmidf,"Mid Freq"},{eqmidq,"Mid Q"},{eqhi,"High"},{eqhif,"High Freq"}}},
         {6, "CHORUS", {{chomix,"Mix"},{chorate,"Rate"},{chodepth,"Depth"},{chofb,"Feedback"}}},
         {6, "PHASER", {{phmix,"Mix"},{phrate,"Rate"},{phdepth,"Depth"},{phfreq,"Frequency"},{phfb,"Feedback"}}},
-        {6, "DELAY", {{dlmix,"Send"},{dltime,"Time"},{dlclk,"Clock"},{dlfb,"Feedback"},{dlcol,"Color"}}},
+        {6, "DELAY", {{dlmix,"Send"},{dltime,"Time"},{dlclk,"Clock"},{dlmode,"Mode"},{dlfb,"Feedback"},{dlcol,"Color"}}},
         {6, "REVERB", {{rvmix,"Send"},{rvtime,"Time"},{rvdamp,"Damping"},{rvsize,"Size"}}}};
     return G;
 }
