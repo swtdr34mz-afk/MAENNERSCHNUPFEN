@@ -40,7 +40,7 @@ void Engine::start(int note, float vel, int chan, bool legato, bool back) {
         if (n >= lim && old) kill(*old);                                // the limit: the oldest fades in 2 ms, it is never cut
         Voice* b = nullptr; for (auto& q : v) if (!q.ae.st) { b = &q; break; } if (!b) for (auto& q : v) if (q.dying && (!b || q.ae.v < b->ae.v)) b = &q; if (!b) b = &v[0];
         *b = Voice(); Voice& q = *b; q.note = note; q.chan = chan; q.vel = vel; q.gate = true; q.arp = arping; q.born = ++count; q.rnd = rng.bi(); q.glide = slide_ ? last : (float) note;
-        q.uni = uni > 1 ? 2.f * (float) u / (float) (uni - 1) - 1 : 0; q.pan = flip ? -q.uni : q.uni; tune += .3777f; tune -= std::floor(tune); q.off = (tune - .47f) * .061f;          // every voice a little off, as measured
+        q.uni = uni > 1 ? 2.f * (float) u / (float) (uni - 1) - 1 : 0; q.pan = flip ? -q.uni : q.uni; tune += .3777f; tune -= std::floor(tune); q.off = (tune - .5f) * .086f;          // every voice a little off: 4.3 cents either way, as measured over 26 notes
         const float pi = target[phinit]; auto fr = [](float x) { return x - std::floor(x); }; const float sp = uni > 1 ? .37f * (float) u * pi : 0; q.o1.start(rng, pi > .004f ? fr(sp) : -1); q.o2.start(rng, pi > .004f ? fr(pi + sp) : -1); q.o3.start(rng, pi > .004f ? fr(1 - pi + sp) : -1); q.subp = pi > .004f ? 0 : rng.uni();
         q.l1.ph = target[l1env] > .5f ? 0 : fr(g1.ph + target[ulfo] * (float) u / (float) uni); q.l2.ph = target[l2env] > .5f ? 0 : fr(g2.ph + target[ulfo] * (float) u / (float) uni); q.l1.a = rng.bi(); q.l1.b = rng.bi(); q.l2.a = rng.bi(); q.l2.b = rng.bi();
         q.bend = cb[chan & 15]; q.press = cp[chan & 15]; q.slide = cs[chan & 15]; q.snap = q.body = 1; q.fe.on(); q.ae.on(); }

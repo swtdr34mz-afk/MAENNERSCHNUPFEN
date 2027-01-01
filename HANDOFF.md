@@ -7,6 +7,8 @@ Digitaler Polysynth nach Vorbild Access Virus TI2 (Optik: dunkler TI2 Desktop, r
 - Gemessen an Aufnahmen eines echten Geräts: Filter (zwei Pole je Stufe, Q .7135, 75,3 Hz bis ca. 24 kHz), Sägezahn, Hypersaw-Breite, Bass-Shelf 260 Hz. Nur Zahlen im Repo, nie Aufnahmen.
 - Alte Fehler der Schwester-Synths (aus deren CHANGES.md) sind abgeglichen und stehen als Tests in `tests/known_tests.cpp` und hinten in `tests/program_tests.cpp`.
 - Regler drehen sich als Ganzes: acht Drehstufen (`render_parts.py OUT turn`), auf dem Panel liegt nur ihr Schatten.
+- Akkorde (Aufnahme INIT mit Akkorden): das Original mischt linear (±0,1 dB), Stimmen ±4,3 Cent verstimmt. Engine seitdem 6 dB leiser je Ton, damit der Begrenzer bei Akkorden nicht greift (Test in known_tests).
+- SIGNATURE: POLY Sick Leave, PAD Shivers, BRASS Blown Nose sind eigene Sounds in der Richtung dreier Werkspresets (CommerseSV, 1stSnow DF, FilmTrpsHS); deren SYX-Werte wurden nicht übernommen. Es sind gerade vier (mit BASS Patient Zero), Standard sind drei: Entscheidung offen.
 - Tests: `tests/engine_tests.cpp` (ohne JUCE), `tests/program_tests.cpp` (`-DMFS_PTEST=ON`), Standard-Test (`-DSWTD_STANDARD=ON`), Regler (`-DSWTD_KNOBS=ON`).
 
 ## Grenzen

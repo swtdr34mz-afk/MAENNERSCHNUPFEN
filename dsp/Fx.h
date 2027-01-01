@@ -12,12 +12,12 @@ struct Biq { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z[2][2]{}; float run(
         else { const float s = type == 1 ? 1.f : -1.f, r = 2 * std::sqrt(A) * al; b0 = A * ((A + 1) - s * (A - 1) * c + r); b1 = s * 2 * A * ((A - 1) - s * (A + 1) * c); b2 = A * ((A + 1) - s * (A - 1) * c - r); a0 = (A + 1) + s * (A - 1) * c + r; a1 = -s * 2 * ((A - 1) + s * (A + 1) * c); a2 = (A + 1) + s * (A - 1) * c - r; }
         b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0; } };
 struct Fx {
-    float sr = 48000; Drive drv[2]; float dcx[2]{}, dcy[2]{}, lpC[2]{}, chp = 0, chf[2]{}, php = 0, ap[2][6]{}, apfb[2]{}, dlps[2]{}, dhps[2]{}, dt = 12000, limg = 1, bitz[2]{}; Line cho[2], dl[2], at[2]; swtd::Hall hall; Biq lo, mid, hi; float eq[7]{99, 99, 99, 99, 99, 99, 99}; double beat = 0; int ty = 0, tyOld = 0; float tyX = 1, aX = 0, dt2 = 0, dtX = 0, was[6]{-1, 0, 0, 0, 0, 0};      // (crossfades: another distortion, the atomizer on and off, another delay time)
+    float sr = 48000; Drive drv[2]; float dcx[2]{}, dcy[2]{}, lpC[2]{}, chp = 0, chf[2]{}, php = 0, ap[2][6]{}, apfb[2]{}, dlps[2]{}, dhps[2]{}, dt = 12000, limg = 1, bitz[2]{}; Line cho[2], dl[2], at[2]; swtd::Hall hall; Biq lo, mid, hi; float eq[7]{99, 99, 99, 99, 99, 99, 99}; float hpx[2]{}, hpy[2]{}; double beat = 0; int ty = 0, tyOld = 0; float tyX = 1, aX = 0, dt2 = 0, dtX = 0, was[6]{-1, 0, 0, 0, 0, 0};      // (crossfades: another distortion, the atomizer on and off, another delay time)
     void prepare(double s) { sr = (float) s; for (auto& l : cho) l.size((int) (sr * .06f)); for (auto& l : dl) l.size((int) (sr * 4.2f)); for (auto& l : at) l.size((int) (sr * 4.2f)); hall.prepare(sr, 1.6f); limg = 1; was[0] = -1; for (auto& e : eq) e = 99; clear(); }
-    void clear() { for (int c = 0; c < 2; ++c) { drv[c] = {}; cho[c].clear(); dl[c].clear(); at[c].clear(); dcx[c] = dcy[c] = lpC[c] = chf[c] = apfb[c] = dlps[c] = dhps[c] = 0; for (auto& a : ap[c]) a = 0; } hall.clear(); for (auto* q : {&lo, &mid, &hi}) for (auto& z : q->z) z[0] = z[1] = 0; }
+    void clear() { for (int c = 0; c < 2; ++c) { drv[c] = {}; cho[c].clear(); dl[c].clear(); at[c].clear(); hpx[c] = hpy[c] = dcx[c] = dcy[c] = lpC[c] = chf[c] = apfb[c] = dlps[c] = dhps[c] = 0; for (auto& a : ap[c]) a = 0; } hall.clear(); for (auto* q : {&lo, &mid, &hi}) for (auto& z : q->z) z[0] = z[1] = 0; }
     // ppq >= 0: the host is running and tells where
     void block(float* L, float* R, int n, const float* p, double bpm, double ppq) {
-        const float k = sr / 48000; auto hz = [&](float x, float a, float r) { return a * std::pow(r, x); };
+        const float k = sr / 48000, hpa = 1 - TAU * 10 / sr; auto hz = [&](float x, float a, float r) { return a * std::pow(r, x); };
         if (eq[0] != p[eqlo] || eq[1] != p[eqlof]) lo.set(1, hz(p[eqlof], 40, 30), .7f, eq[0] = p[eqlo], sr); eq[1] = p[eqlof];
         if (eq[2] != p[eqmid] || eq[3] != p[eqmidf] || eq[4] != p[eqmidq]) mid.set(0, hz(p[eqmidf], 100, 100), hz(p[eqmidq], .4f, 20), eq[2] = p[eqmid], sr); eq[3] = p[eqmidf]; eq[4] = p[eqmidq];
         if (eq[5] != p[eqhi] || eq[6] != p[eqhif]) hi.set(2, hz(p[eqhif], 1500, 10), .7f, eq[5] = p[eqhi], sr); eq[6] = p[eqhif];
@@ -51,10 +51,11 @@ struct Fx {
             beat += 1 / spb; if (beat >= 4) beat -= 4;
             if (dtX > 0) { dtX -= dS; if (dtX <= 0) { dt = dt2; dtX = 0; } } else if (std::fabs(want - dt) > .004f * dt + 24) { dt2 = want; dtX = 1; } else dt += (want - dt) * .0004f / k;      // another time: the new echo fades in, nothing chirps
             float y[2] = {dl[0].at(dt), dl[1].at(dt)}; if (dtX > 0) { const float f = dtX * dtX * (3 - 2 * dtX); for (int c = 0; c < 2; ++c) y[c] = lerp(dl[c].at(dt2), y[c], f); } for (int c = 0; c < 2; ++c) { dlps[c] += (y[c] - dlps[c]) * dLp; dhps[c] += (dlps[c] - dhps[c]) * dHp; y[c] = dlps[c] - dhps[c]; }
-            const float mono = (x[0] + x[1]) * .5f, ds = dlm; dl[0].push(std::tanh(mono * .9f + y[1] * fb)); dl[1].push(std::tanh(y[0] * std::max(fb, .62f)));   // ping-pong: the right one lives off the left one
+            const float mono = (x[0] + x[1]) * .5f, ds = dlm; auto round = [](float a) { return std::tanh(a * .45f) / .45f; }; dl[0].push(round(mono * .9f + y[1] * fb)); dl[1].push(round(y[0] * std::max(fb, .62f)));   // ping-pong: the right one lives off the left one
             x[0] += y[0] * ds * .85f; x[1] += y[1] * ds * .95f;
             float hl = 0, hr = 0; hall.run((mono + (y[0] + y[1]) * ds * .35f) * .8f, t60, damp, hl, hr, size, .017f); const float rs = rvm * rvm * 1.1f + rvm * .15f; x[0] += hl * rs; x[1] += hr * rs;
-            const float v = vol * vol * 1.7f; x[0] *= v; x[1] *= v; if (!std::isfinite(x[0] + x[1])) { x[0] = x[1] = 0; clear(); }
+            const float v = vol * vol * .85f; for (int c = 0; c < 2; ++c) { const float o = x[c] * v; hpy[c] = o - hpx[c] + hpa * hpy[c]; hpx[c] = o; x[c] = hpy[c]; }      // room above a single note: chords add up as they are, like the real one's (within .1 dB); its output lets go below 10 Hz
+            if (!std::isfinite(x[0] + x[1])) { x[0] = x[1] = 0; clear(); }
             const float pk = std::max(std::fabs(x[0]), std::fabs(x[1])), tg = pk > .68f ? .68f / pk : 1.f; limg += (tg - limg) * (tg < limg ? .35f : .00008f / k); for (int c = 0; c < 2; ++c) { float o = x[c] * limg; const float a = std::fabs(o); if (a > .6f) o = std::copysign(.6f + .107f * std::tanh((a - .6f) / .107f), o); (c ? R : L)[i] = o; }
         }
         hall.flush();
