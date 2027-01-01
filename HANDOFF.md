@@ -5,6 +5,8 @@ Digitaler Polysynth nach Vorbild Access Virus TI2 (Optik: dunkler TI2 Desktop, r
 ## Stand
 - Engine 2.0 fertig (`dsp/`), Plugin fertig (`src/`), Testversion als PR mit den Labels `test` + `hold` (baut nur Windows).
 - Gemessen an Aufnahmen eines echten Geräts: Filter (zwei Pole je Stufe, Q .7135, 75,3 Hz bis ca. 24 kHz), Sägezahn, Hypersaw-Breite, Bass-Shelf 260 Hz. Nur Zahlen im Repo, nie Aufnahmen.
+- Alte Fehler der Schwester-Synths (aus deren CHANGES.md) sind abgeglichen und stehen als Tests in `tests/known_tests.cpp` und hinten in `tests/program_tests.cpp`.
+- Regler drehen sich als Ganzes: acht Drehstufen (`render_parts.py OUT turn`), auf dem Panel liegt nur ihr Schatten.
 - Tests: `tests/engine_tests.cpp` (ohne JUCE), `tests/program_tests.cpp` (`-DMFS_PTEST=ON`), Standard-Test (`-DSWTD_STANDARD=ON`), Regler (`-DSWTD_KNOBS=ON`).
 
 ## Grenzen

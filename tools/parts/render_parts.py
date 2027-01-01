@@ -198,14 +198,14 @@ def key(name, w, h, state, ppu):
     camera(s, w + 44, h + 44, 0, 0, ppu); render(s, name)
 
 
-def fluted(s, R, H, n, depth, mats, seg=720):
+def fluted(s, R, H, n, depth, mats, seg=720, turn=0.0):
     """a soft-touch cap with moulded grip ribs, a rounded shoulder and a faintly dished top"""
     # a wide ribbed skirt, a waist, then the slim cap with its shallow ribs and a rounded rim
     prof = [(1.0, 0.3, 1), (0.99, 0.10 * H, 1), (0.955, 0.22 * H, 1), (0.93, 0.27 * H, .8), (0.87, 0.31 * H, .8), (0.845, 0.40 * H, .8), (0.815, 0.70 * H, .7), (0.80, 0.88 * H, .5), (0.785, 0.945 * H, .3), (0.75, 0.985 * H, .1), (0.70, H, 0), (0.45, H - 0.3, 0), (0.0005, H - 0.45, 0)]
     v, f = [], []
     for r, z, k in prof:
         for i in range(seg):
-            a = 2 * math.pi * i / seg; c = 0.5 + 0.5 * math.cos(n * a); g = 1 - (c ** 5)       # wide ribs, narrow grooves
+            a = 2 * math.pi * i / seg; c = 0.5 + 0.5 * math.cos(n * (a - turn)); g = 1 - (c ** 5)       # wide ribs, narrow grooves
             q = R * r * (1 - depth * k * (1 - g)); v.append((q * math.cos(a), q * math.sin(a), z))
     for k in range(len(prof) - 1):
         for i in range(seg): j = (i + 1) % seg; f.append((k * seg + i, k * seg + j, (k + 1) * seg + j, (k + 1) * seg + i))
@@ -219,6 +219,23 @@ def capknob(name, R, H, ppu, seed, tint):
     m = mat("soft", col, 0.46, 0.0, 0.50, bump=0.10, bscale=2.2, rvar=0.09)
     o = fluted(s, R, H, 24, 0.05, [m]); o.rotation_euler[2] = seed * 0.7
     off = H * math.tan(TILT); camera(s, R * 4.4, R * 4.4, R * 0.55, off - R * 0.55, ppu); render(s, name)
+
+def turning(R, H, ppu, steps=8, n=24):
+    """the knob as it turns: its ribs in so many places between one rib and the next, the light and the plastic's grain stay where they are;
+    knob_turn.png holds them side by side without a shadow (124 units each, the cap's middle in the middle), knob_shadow.png is the shadow alone"""
+    from PIL import Image
+    off = H * math.tan(TILT)
+    for k in range(steps + 1):
+        s = reset(); s.cycles.seed = 11; catcher(s); plane = bpy.context.object
+        m = mat("soft", (0.0085, 0.0088, 0.0098), 0.46, 0.0, 0.50, bump=0.10, bscale=2.2, rvar=0.09)
+        o = fluted(s, R, H, n, 0.05, [m], turn=-2 * math.pi / n * k / steps)
+        if k < steps: plane.is_shadow_catcher = False; plane.visible_camera = False
+        else: o.visible_camera = False
+        camera(s, R * 4.4, R * 4.4, R * 0.55, off - R * 0.55, ppu); render(s, f"turn{k}" if k < steps else "knob_shadow")
+    c = (R * 2.2 - R * 0.55) * ppu; q = round(62 * ppu); strip = Image.new("RGBA", (2 * q * steps, 2 * q))
+    for k in range(steps):
+        f = os.path.join(OUT, f"turn{k}.png"); strip.paste(Image.open(f).crop((round(c) - q, round(c) - q, round(c) + q, round(c) + q)), (2 * q * k, 0)); os.remove(f)
+    strip.save(os.path.join(OUT, "knob_turn.png"), optimize=True)
 
 def button(name, w, h, ppu, seed, tint):
     """a square cap in its cut-out: satin plastic, softly pillowed"""
@@ -248,3 +265,4 @@ if "button" in WHAT:
     for i in range(3): button(f"button{i}", 70.0, 70.0, PPU or 2.6, 21 + i, (1.0, 0.95, 1.05)[i])
 if "led" in WHAT: lamp("led0", False, PPU or 5); lamp("led1", True, PPU or 5)
 if "screw" in WHAT: screw("screw0", PPU or 4, 0.2); screw("screw1", PPU or 4, 0.75)
+if "turn" in WHAT: turning(50.0, 40.0, PPU or 2.6)

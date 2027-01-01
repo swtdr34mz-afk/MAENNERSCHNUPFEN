@@ -12,6 +12,7 @@ class Control : public juce::Component, public Live
 {
 public:
     explicit Control(MfsPanel &p) : panel(p) {}
+    ~Control() override { if (held) swtd::gestureEnd(held); }       /* (the window closed with the knob in the hand) */
     virtual int target() const = 0;
     juce::RangedAudioParameter *param() const { const int t = target(); return t < 0 ? nullptr : panel.proc.param(t); }
     float reach = 420; bool across = false;
@@ -25,7 +26,7 @@ public:
     {
         if (!held) return; const auto d = e.getOffsetFromDragStart().toFloat(), s = d - last; last = d;
         start += (across ? s.x - s.y * .5f : s.x * .5f - s.y) / reach * (e.mods.isShiftDown() ? .15f : 1.0f); if (d.getDistanceFromOrigin() > 3) moved = true;
-        const float to = juce::jlimit(0.0f, 1.0f, start), v = INFO[id].kind == LIN ? to : held->convertTo0to1(std::round(held->convertFrom0to1(to))); if (e.mods.isShiftDown() || std::fabs(start - to) > .25f) start = to;
+        const float to = juce::jlimit(0.0f, 1.0f, start), v = INFO[id].kind == LIN ? to : held->convertTo0to1(std::round(held->convertFrom0to1(to))); start = to;      /* (past an end nothing is stored: the way back starts at once) */
         if (moved && std::fabs(v - held->getValue()) > 1e-6f) { held->setValueNotifyingHost(v); panel.touched(id); }
     }
     void mouseUp(const juce::MouseEvent &) override { if (held) { swtd::gestureEnd(std::exchange(held, nullptr)); panel.history.close(); if (!moved) clicked(); } }
@@ -48,14 +49,18 @@ protected:
 class Knob : public Control
 {
 public:
-    Knob(MfsPanel &p, int k) : Control(p), index(k) { setBounds(Rectangle<int>(110, 110).withCentre({(int)KNOBS[k].x, (int)KNOBS[k].y})); }
+    static constexpr int S = 124;
+    Knob(MfsPanel &p, int k) : Control(p), index(k) { setBounds(Rectangle<int>(S, S).withCentre({(int)KNOBS[k].x, (int)KNOBS[k].y})); }
     int target() const override { return panel.knobParam(index); }
-    bool hitTest(int x, int y) override { return std::hypot((float)x - 55, (float)y - 55) < 50; }
+    bool hitTest(int x, int y) override { return std::hypot((float)x - S / 2, (float)y - S / 2) < 50; }
+    /* the whole knob turns: its ribs (eight pictures from one rib to the next, 15 degrees), the scratches on its cap and the line; the light stays */
     void paint(Graphics &g) override
     {
-        const float v = juce::jmax(0.0f, seen), a = juce::degreesToRadians(-150 + 300 * v), sx = std::sin(a), cy = -std::cos(a); const bool dead = target() < 0;
-        struct S { float w, o; Colour c; }; for (auto &s : {S{10.5f, 1.2f, Colour(0x78000000)}, S{8.6f, 0, Colour(0xff969896)}, S{6.4f, -.5f, Colour(0xffd8d9d4)}})
-            { juce::Path q; q.startNewSubPath(55 + 4 * sx + s.o, 55 + 4 * cy + s.o); q.lineTo(55 + 35 * sx + s.o, 55 + 35 * cy + s.o); g.setColour(dead ? s.c.withMultipliedAlpha(.35f) : s.c); g.strokePath(q, juce::PathStrokeType(s.w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+        const float d = g.getInternalContext().getPhysicalPixelScaleFactor(), deg = -150 + 300 * juce::jmax(0.0f, seen), a = juce::degreesToRadians(deg), sx = std::sin(a), cy = -std::cos(a), C = S / 2; const bool dead = target() < 0;
+        const int step = ((int)std::lround(deg / 15 * 8) + index * 3 + 800) % 8; g.setImageResamplingQuality(Graphics::highResamplingQuality); g.drawImage(panel.cap(step, d), getLocalBounds().toFloat());
+        { const auto &w = panel.worn((index * 5 + index / 4) % 4, d); const float k = 72.0f / (float)w.getWidth(); g.setOpacity(.8f); g.drawImageTransformed(w, juce::AffineTransform::scale(k).translated(C - 36, C - 36).rotated(a + (float)index * 1.9f, C, C)); g.setOpacity(1); }
+        struct L { float w, o; Colour c; }; for (auto &s : {L{10.5f, 1.2f, Colour(0x78000000)}, L{8.6f, 0, Colour(0xff969896)}, L{6.4f, -.5f, Colour(0xffd8d9d4)}})
+            { juce::Path q; q.startNewSubPath(C + 4 * sx + s.o, C + 4 * cy + s.o); q.lineTo(C + 35 * sx + s.o, C + 35 * cy + s.o); g.setColour(dead ? s.c.withMultipliedAlpha(.35f) : s.c); g.strokePath(q, juce::PathStrokeType(s.w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
     }
 private: int index;
 };
@@ -112,7 +117,7 @@ public:
         if (strip) g.reduceClipRegion(r.reduced(5).toNearestInt());
         g.setImageResamplingQuality(Graphics::highResamplingQuality); g.drawImage(im, ink);
     }
-    void mouseUp(const juce::MouseEvent &e) override { if (strip || e.position.y < (float)getHeight() * .18f) panel.browse(this); else panel.press(MfsPanel::B_PAGER, this); }
+    void mouseUp(const juce::MouseEvent &e) override { if (e.mods.isPopupMenu()) { panel.browse(this); return; } if (strip || e.position.y < (float)getHeight() * .18f) panel.browse(this); else panel.press(MfsPanel::B_PAGER, this); }
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w) override { if (const int s = swtd::wheelSteps(this, w)) panel.press(s > 0 ? MfsPanel::B_UP : MfsPanel::B_DOWN); }
 private: MfsPanel &panel; bool strip; Lcd lcd; juce::Image im; float scale = 0;
 };
@@ -129,7 +134,7 @@ public:
         if (!INFO[prm].names) return;
         if (INFO[prm].hi - INFO[prm].lo < 1.5f) { panel.proc.set(prm, panel.proc.value(prm) > .5f ? 0.0f : 1.0f); panel.touched(prm); return; }
         juce::PopupMenu m; const int now = juce::roundToInt(panel.proc.value(prm)); for (int k = (int)INFO[prm].lo; k <= (int)INFO[prm].hi; ++k) m.addItem(k + 1, INFO[prm].names[k], true, k == now);
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [s = juce::Component::SafePointer<Strip>(this)](int r) { if (s != nullptr && r > 0) { s->panel.remember(INFO[s->prm].id); s->panel.proc.set(s->prm, (float)(r - 1)); s->panel.touched(s->prm); } });
+        m.showMenuAsync(MfsPanel::inside(this), [s = juce::Component::SafePointer<Strip>(this)](int r) { if (s != nullptr && r > 0) { s->panel.remember(INFO[s->prm].id); s->panel.proc.set(s->prm, (float)(r - 1)); s->panel.touched(s->prm); } });
     }
     void paint(Graphics &g) override
     {
@@ -179,7 +184,7 @@ MfsPanel::MfsPanel(MfsProcessor &p) : proc(p)
     for (int i = 0; i < NLEDS; ++i) shown[i] = ledLevel(i);
     showView(); timerCallback(); startTimerHz(30);
 }
-MfsPanel::~MfsPanel() { stopTimer(); if (dialog != nullptr) dialog->exitModalState(0); }
+MfsPanel::~MfsPanel() { stopTimer(); dialog.reset(); }
 
 void MfsPanel::showView() { const bool s = view() == 1; for (auto &c : front) c->setVisible(!s); for (auto &c : sound) c->setVisible(s); sharp.forget(); repaint(); if (viewChanged) viewChanged(); }
 
@@ -219,6 +224,15 @@ void MfsPanel::paint(Graphics &g)
     g.drawImage(background, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
     sharp.draw(g, d, backgroundScale, [this](Graphics &z, float q) { paintBackground(z, q, sharp.r); });
 }
+
+void MfsPanel::sizeCaps(float d)
+{
+    if (!caps[0].isNull() && (std::fabs(capScale - d) < .01f || sharp.moving)) return;
+    capScale = d; const int n = juce::jmax(8, juce::roundToInt(124 * d)), m = juce::jmax(8, juce::roundToInt(72 * d)); const float h = (float)set->turn.getHeight(), w = (float)set->wear.getHeight();
+    for (int i = 0; i < 8; ++i) caps[(size_t)i] = art::resample(set->turn, {h * (float)i, 0, h, h}, n, n); for (int i = 0; i < 4; ++i) wears[(size_t)i] = art::resample(set->wear, {w * (float)i, 0, w, w}, m, m);
+}
+const juce::Image &MfsPanel::cap(int step, float d) { sizeCaps(d); return caps[(size_t)(step & 7)]; }
+const juce::Image &MfsPanel::worn(int which, float d) { sizeCaps(d); return wears[(size_t)(which & 3)]; }
 
 void MfsPanel::paintOverChildren(Graphics &g)
 {
@@ -261,7 +275,7 @@ PageDef MfsPanel::page(int *count) const { const auto v = pagesOf(juce::jlimit(0
 
 void MfsPanel::remember(const juce::String &key)
 {
-    history.before(key, key, [this] { auto was = std::make_shared<Program>(proc.now()); return [this, was] { proc.apply(*was); }; });
+    history.before(key, key, [this] { auto was = std::make_shared<Program>(proc.now()); return [this, was] { proc.apply(*was, true); }; });
 }
 void MfsPanel::cycle(int p, const char *n) { remember(INFO[p].id); const float v = proc.value(p) + 1; proc.set(p, v > INFO[p].hi + .5f ? INFO[p].lo : v); touched(p, n); }
 
@@ -386,21 +400,56 @@ void MfsPanel::browse(juce::Component *from)
     juce::PopupMenu m; juce::String cat = "\x01"; m.addSectionHeader("TO LEARN FROM");
     for (size_t i = 0; i < proc.programs.size(); ++i) { auto &p = proc.programs[i]; if (p.file != juce::File() && p.cat != cat) { m.addSectionHeader(p.cat); cat = p.cat; } m.addItem((int)i + 1, p.name, true, proc.getCurrentProgram() == (int)i); }
     m.addSeparator(); m.addItem(10001, "Store as my own..."); m.addItem(10002, "Open the program folder"); m.addItem(10003, "Read the folder again");
-    auto opt = juce::PopupMenu::Options(); if (from != nullptr) opt = opt.withTargetComponent(from);
+    m.addSeparator(); m.addItem(10004, "MPE (switches itself on)", true, proc.mpeOn.load()); proc.mpeSlide.addTo(m, 900200, true); m.addItem(10005, "PANIC: everything quiet");
+    const auto opt = inside(from != nullptr ? from : this);
     m.showMenuAsync(opt, [s = juce::Component::SafePointer<MfsPanel>(this)](int r) {
         if (s == nullptr || r <= 0) return;
-        if (r == 10001) s->storeDialog(); else if (r == 10002) { auto f = MfsProcessor::programFolder(); f.createDirectory(); f.startAsProcess(); } else if (r == 10003) s->proc.loadPrograms();
+        if (r == 10001) s->storeDialog(); else if (r == 10002) { auto f = MfsProcessor::programFolder(); f.createDirectory(); f.startAsProcess(); } else if (r == 10003) s->proc.loadPrograms(); else if (r == 10004) s->proc.mpeOn = !s->proc.mpeOn.load(); else if (r == 10005) s->proc.panic(); else if (s->proc.mpeSlide.handle(r, 900200)) {}
         else { s->remember("program"); s->proc.setCurrentProgram(r - 1); s->history.close(); s->shownAt = 0; } });
 }
 
+/* menus and the STORE window open inside the plugin's window: one of their own can lie behind the host's plugin window, unseen */
+juce::PopupMenu::Options MfsPanel::inside(juce::Component *at)
+{
+    auto o = juce::PopupMenu::Options().withTargetComponent(at); if (auto *ed = at->findParentComponentOfClass<juce::AudioProcessorEditor>()) o = o.withParentComponent(ed); return o;
+}
+
+/* the name for a sound of one's own, asked for on the panel itself: no window of its own anywhere */
+class MfsPanel::StoreBox : public juce::Component
+{
+public:
+    StoreBox(art::Set &a, const juce::String &name) : pics(a)
+    {
+        edit.setText(name, false); edit.setInputRestrictions(40); edit.setJustification(juce::Justification::centredLeft); edit.setColour(juce::TextEditor::backgroundColourId, Colour(0xffa3c4c5)); edit.setColour(juce::TextEditor::textColourId, Colour(0xff202c34)); edit.setColour(juce::TextEditor::highlightColourId, Colour(0xff202c34)); edit.setColour(juce::TextEditor::highlightedTextColourId, Colour(0xffa3c4c5)); edit.setColour(juce::TextEditor::outlineColourId, Colour(0xff0f1112)); edit.setColour(juce::TextEditor::focusedOutlineColourId, Colour(0xff0f1112)); edit.setColour(juce::CaretComponent::caretColourId, Colour(0xff202c34)); edit.setTitle("Name");
+        edit.onReturnKey = [this] { done(true); }; edit.onEscapeKey = [this] { done(false); }; addAndMakeVisible(edit);
+        for (auto *b : {&yes, &no}) { b->setLookAndFeel(&letters); b->setColour(juce::TextButton::buttonColourId, art::PLATE.brighter(.12f)); b->setColour(juce::TextButton::textColourOffId, art::WHITE); addAndMakeVisible(b); } yes.onClick = [this] { done(true); }; no.onClick = [this] { done(false); };
+    }
+    std::function<void(juce::String)> onDone;                       /* (empty: not stored) */
+    void begin() { edit.grabKeyboardFocus(); edit.selectAll(); }
+    juce::String text() const { return edit.getText(); }
+    void done(bool ok) { const auto n = ok ? edit.getText().trim() : juce::String(); if (ok && n.isEmpty()) { begin(); return; } juce::MessageManager::callAsync([s = juce::Component::SafePointer<StoreBox>(this), n] { if (s != nullptr && s->onDone) s->onDone(n); }); }
+    Rectangle<int> plate() const { return Rectangle<int>(juce::jmin(getWidth() - 20, 380), juce::jmin(getHeight() - 10, 150)).withCentre(getLocalBounds().getCentre()); }
+    void paint(Graphics &g) override
+    {
+        g.fillAll(juce::Colours::black.withAlpha(.55f)); const auto r = plate().toFloat(); g.setColour(art::PLATE); g.fillRoundedRectangle(r, 8); g.setColour(art::WHITE); g.drawRoundedRectangle(r.reduced(1), 8, 2);
+        art::line(g, pics.font(14), "STORE: NAME YOUR SOUND", r.withHeight(38).reduced(14, 0), juce::Justification::centred);
+    }
+    void resized() override { auto r = plate().reduced(18, 14); r.removeFromTop(24); edit.setFont(pics.font(17)); edit.applyFontToAllText(pics.font(17)); edit.setBounds(r.removeFromTop(34)); auto k = r.removeFromBottom(30); yes.setBounds(k.removeFromLeft(k.getWidth() / 2).withTrimmedRight(5)); no.setBounds(k.withTrimmedLeft(5)); }
+    void mouseDown(const juce::MouseEvent &e) override { if (!plate().contains(e.getPosition())) done(false); }
+    ~StoreBox() override { yes.setLookAndFeel(nullptr); no.setLookAndFeel(nullptr); }
+private:
+    struct Letters : juce::LookAndFeel_V4 { art::Set &s; explicit Letters(art::Set &a) : s(a) {} juce::Font getTextButtonFont(juce::TextButton &, int) override { return s.font(13); } };
+    art::Set &pics; Letters letters{pics}; juce::TextEditor edit; juce::TextButton yes{"STORE"}, no{"CANCEL"};
+};
+
 void MfsPanel::storeDialog()
 {
-    if (dialog != nullptr) return;
-    auto *w = new juce::AlertWindow("STORE", "Keep this sound as your own:", juce::MessageBoxIconType::NoIcon, this);
-    w->addTextEditor("name", proc.programName().fromLastOccurrenceOf(" - ", false, false), "Name"); w->addButton("Store", 1, juce::KeyPress(juce::KeyPress::returnKey)); w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey)); dialog = w;
-    w->enterModalState(true, juce::ModalCallbackFunction::create([s = juce::Component::SafePointer<MfsPanel>(this), w](int r) {
-        if (s == nullptr || r != 1) return; const auto n = w->getTextEditorContents("name").trim(); if (n.isNotEmpty()) s->say(s->proc.store(n) >= 0 ? "STORED" : "COULD NOT STORE", n); }), true);
+    auto *ed = findParentComponentOfClass<juce::AudioProcessorEditor>(); if (dialog != nullptr || ed == nullptr) return;
+    auto box = std::make_unique<StoreBox>(*set, proc.programName().fromLastOccurrenceOf(" - ", false, false)); ed->addAndMakeVisible(*box); box->setBounds(ed->getLocalBounds()); box->begin();
+    box->onDone = [this](juce::String n) { if (n.isNotEmpty()) say(proc.store(n) >= 0 ? "STORED" : "COULD NOT STORE", n); const auto gone = std::move(dialog); };
+    dialog = std::move(box);
 }
+void MfsPanel::placeDialog() { if (dialog != nullptr) if (auto *ed = dialog->getParentComponent()) dialog->setBounds(ed->getLocalBounds()); }
 
 /* a small random step away from the sound as it is; UNDO goes back */
 void MfsPanel::mutate()

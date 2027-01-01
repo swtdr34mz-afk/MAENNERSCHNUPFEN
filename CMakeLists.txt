@@ -65,7 +65,7 @@ juce_add_plugin(Maennerschnupfen
     BLUETOOTH_PERMISSION_ENABLED TRUE
     BLUETOOTH_PERMISSION_TEXT "MAENNERSCHNUPFEN uses Bluetooth to connect Bluetooth MIDI keyboards and controllers.")
 
-juce_add_binary_data(MfsData SOURCES fonts/Print.ttf fonts/Title.ttf res/panel.jpg res/case.jpg res/led.png res/swtdr34mz-tag.png)
+juce_add_binary_data(MfsData SOURCES fonts/Print.ttf fonts/Title.ttf res/panel.jpg res/case.jpg res/led.png res/parts/knob_turn.png res/wear.png res/swtdr34mz-tag.png)
 
 set(MFS_SOURCES src/PluginProcessor.cpp src/PluginEditor.cpp src/Panel.cpp dsp/Engine.cpp)
 target_sources(Maennerschnupfen PRIVATE ${MFS_SOURCES})
@@ -88,6 +88,9 @@ enable_testing()
 add_executable(mfs_engine_tests tests/engine_tests.cpp dsp/Engine.cpp)
 target_include_directories(mfs_engine_tests PRIVATE dsp common)
 add_test(NAME engine COMMAND mfs_engine_tests)
+add_executable(mfs_known_tests tests/known_tests.cpp dsp/Engine.cpp)
+target_include_directories(mfs_known_tests PRIVATE dsp common)
+add_test(NAME known COMMAND mfs_known_tests)
 
 # the editor's picture without a window (tools/snapshot.cpp): -DMFS_SNAPSHOT=ON
 option(MFS_PTEST "build the plugin's own tests" OFF)

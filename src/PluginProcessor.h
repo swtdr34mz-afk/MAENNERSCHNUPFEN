@@ -7,6 +7,7 @@
 #include "Engine.h"
 #include "Presets.h"
 #include "SwtdMidiLearn.h"
+#include "SwtdSlide.h"
 #define MFS_NAME "MAENNERSCHNUPFEN"
 
 struct Program { juce::String name, cat; std::array<float, mfs::NPARAM> v{}; juce::File file; int slot = -1; };
@@ -48,7 +49,7 @@ public:
     static juce::File programFolder();
     void loadPrograms();
     int store(const juce::String &name);
-    void apply(const Program &);
+    void apply(const Program &, bool everything = false);           /* (everything: UNDO, with HOLD and the voice limit) */
     Program now() const;                                            /* what sounds at the moment */
     bool edited() const;
     juce::String programName() const { const juce::ScopedLock l(nameLock); return name; }
@@ -57,6 +58,7 @@ public:
 
     /* what the panel shows */
     std::atomic<int> voices{0}; std::atomic<float> level{0}, lfo[3] = {}, hostBpm{0}; std::atomic<bool> beat{false}, mpeOn{false};
+    swtd::MpeSlide mpeSlide;                                        /* (CC 74 of an MPE note: up from the knob, unless told otherwise) */
     enum Ui { U_OSC, U_LFO, U_T1, U_T2, U_SLOT, U_TARGET, U_FXA, U_FXB, U_FILT, U_MENU, U_PAGE, U_VIEW, NUI };
     std::atomic<int> ui[NUI] = {};                                  /* (what is selected on it; kept with the project) */
     std::atomic<float> uiScale{0}; std::atomic<bool> uiScaleSet{false};
@@ -68,7 +70,7 @@ private:
     int program = 0;
     juce::String name{"INIT"}, cat{"INIT"};
     juce::CriticalSection nameLock;
-    std::atomic<bool> doPanic{false};
+    std::atomic<bool> doPanic{false}, forgetKeys{false};
     int mpeHeld[17] = {}, rpn[17][2] = {};
     bool mpeWas = false;
     void midi(const juce::MidiMessage &);

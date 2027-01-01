@@ -199,11 +199,11 @@ dl = ImageDraw.Draw(base); dl.text((1206 * S, 785 * S), "MAN FLU SYNTHESIZER", f
 for a, b in ((968, 1044), (1368, 1444)): dl.line([a * S, 785 * S, b * S, 785 * S], fill=(150, 156, 158, 255), width=3)
 # --- parts
 def part(n, u): i = Image.open(R + f"res/parts/{n}.png").convert("RGBA"); return i.resize((round(u * S), round(u * S)), Image.LANCZOS)
-B = [part(f"button{i}", 130) for i in range(3)]; K = [part(f"knob{i}", 50 * 4.4) for i in range(4)]; L0, L1 = part("led0", 40), part("led1", 40)
+B = [part(f"button{i}", 130) for i in range(3)]; K = [part(f"knob{i}", 50 * 4.4) for i in range(4)]; L0, L1 = part("led0", 40), part("led1", 40); KS = part("knob_shadow", 50 * 4.4)
 def put(i, cx, cy): base.alpha_composite(i, (round(cx * S - i.width / 2), round(cy * S - i.height / 2)))
 for n, (x, y) in enumerate(btns): put(B[(n * 7 + 1) % 3].rotate(rnd.uniform(-.35, .35), Image.BICUBIC), x + 6 + rnd.uniform(-.4, .4), y + 6 + rnd.uniform(-.4, .4))
 for n, (x, y, v) in enumerate(knobs):
-    put(K[(n * 5 + n // 4) % 4], x + 27.5, y + 27.5)
+    put(KS if EXPORT else K[(n * 5 + n // 4) % 4], x + 27.5, y + 27.5)        # (the plugin draws the knobs itself, they turn: only their shadow is on the panel)
     if EXPORT: continue
     a = math.radians(-150 + 300 * v); q = 4
     p = Image.new("RGBA", (110 * S * q // 2, 110 * S * q // 2), (0, 0, 0, 0)); pd = ImageDraw.Draw(p); c = p.width / 2; k = S * q / 2
@@ -244,6 +244,16 @@ if EXPORT:
     lp = np.asarray(L1.resize((40 * S, 40 * S))).astype(np.float32); o = n // 2 - 40; sub = slice(o, o + 80); la = lp[..., 3:] / 255 * np.clip((9.5 - np.sqrt(d2[sub, sub])) / 1.5, 0, 1)[..., None]
     ca = np.concatenate([col, a[..., None] * 255], -1); base_a = la[..., 0]; A2 = ca[sub, sub, 3] / 255; Ao = A2 + base_a * (1 - A2); ca[sub, sub, :3] = (ca[sub, sub, :3] * A2[..., None] + lp[..., :3] * (base_a * (1 - A2))[..., None]) / np.maximum(Ao, 1e-4)[..., None]; ca[sub, sub, 3] = Ao * 255
     Image.fromarray(np.clip(ca, 0, 255).astype(np.uint8)).save(R + "res/led.png")
+    # what years of fingers leave on a cap, four of them side by side, 72 units each: hairlines, a worn patch, dust (they turn with it)
+    wr = np.random.default_rng(7); Z = 72 * 4; strip = Image.new("RGBA", (Z * 4, Z)); yw, xw = np.mgrid[0:Z, 0:Z].astype(np.float32); rad = np.hypot(xw - Z / 2, yw - Z / 2) / 4
+    for v in range(4):
+        sc = Image.new("L", (Z, Z), 0); gw = ImageDraw.Draw(sc)
+        for _ in range(26 + 5 * v):
+            a0, l0, x0, y0 = wr.uniform(0, 6.3), wr.uniform(14, 90), wr.uniform(0, Z), wr.uniform(0, Z); bend = wr.uniform(-.5, .5); pts = [(x0 + np.cos(a0 + bend * t) * l0 * t, y0 + np.sin(a0 + bend * t) * l0 * t) for t in np.linspace(0, 1, 9)]; gw.line(pts, fill=int(wr.uniform(18, 62)), width=1 if wr.random() < .85 else 2)
+        al = np.asarray(sc.filter(ImageFilter.GaussianBlur(.6))).astype(np.float32); ax, ay = Z / 2 + wr.uniform(-40, 40), Z / 2 + wr.uniform(-40, 40); al += 15 * np.exp(-((xw - ax) ** 2 / 3200 + (yw - ay) ** 2 / 1500))
+        for _ in range(9): dx, dy, dr = wr.uniform(30, Z - 30), wr.uniform(30, Z - 30), wr.uniform(1, 2.4); al = np.maximum(al, wr.uniform(40, 95) * np.exp(-((xw - dx) ** 2 + (yw - dy) ** 2) / (2 * dr * dr)))
+        al *= np.clip((33.5 - rad) / 2, 0, 1); out = np.zeros((Z, Z, 4), np.uint8); out[..., :3] = (206, 208, 206); out[..., 3] = np.clip(al, 0, 255); strip.paste(Image.fromarray(out), (Z * v, 0))
+    strip.save(R + "res/wear.png", optimize=True)
     f = lambda q: ", ".join("{%g, %g}" % (x[0], x[1]) for x in q)
     open(R + "src/Layout.h", "w").write("// made by tools/preview/panel.py --export: where everything sits, in panel units, in the order of that file\n#pragma once\nstruct At { float x, y; };\nconstexpr int PANEL_W = %d, PANEL_H = %d;\nstatic const At KNOBS[] = {%s};\nstatic const At BTNS[] = {%s};\nstatic const At LEDS[] = {%s};\nconstexpr float LCD_X = %d, LCD_Y = %d, LCD_W = %d, LCD_H = %d;\n" % (W, H, f(knobs), f(btns), f(LED), LC[0], LC[1], LC[2] - LC[0], LC[3] - LC[1]))
     # the display's letters as dots

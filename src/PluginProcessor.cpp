@@ -58,12 +58,13 @@ void MfsProcessor::loadPrograms()
     programs = std::move(all); program = juce::jlimit(0, (int)programs.size() - 1, program);
 }
 
-void MfsProcessor::apply(const Program &p)
+void MfsProcessor::apply(const Program &p, bool everything)
 {
     { const juce::ScopedLock l(nameLock); name = p.name; cat = p.cat; }
     if (juce::isPositiveAndBelow(p.slot, (int)programs.size())) program = p.slot;   /* (UNDO: back to where it was) */
-    for (int i = 0; i < NPARAM; ++i) if (isSound(i)) set(i, p.v[(size_t)i]);
-    set(hold, 0);                                                   /* (no program starts to sound by itself) */
+    for (int i = 0; i < NPARAM; ++i) if (isSound(i) || everything) set(i, p.v[(size_t)i]);
+    if (!everything) set(hold, 0);                                  /* (no program starts to sound by itself) */
+    forgetKeys = true;                                              /* (a lost note-off must not switch MPE on later) */
 }
 
 void MfsProcessor::setCurrentProgram(int i)
@@ -113,6 +114,7 @@ void MfsProcessor::midi(const juce::MidiMessage &m)
         } else if (ch >= 2 && m.isNoteOn()) { for (int c = 2; c <= 16; ++c) if (c != ch && mpeHeld[c] > 0) mpeOn = true; ++mpeHeld[ch]; }
         else if (ch >= 2 && m.isNoteOff() && mpeHeld[ch] > 0) --mpeHeld[ch];
     }
+    if (m.isAllNotesOff() || m.isAllSoundOff()) for (int &k : mpeHeld) k = 0;
     if (mpeOn != mpeWas) { mpeWas = mpeOn; engine.allOff(); engine.mpe(mpeWas); }
     const int c = mpeWas && ch >= 2 ? ch - 1 : 0;                   /* (0: a channel of its own for everything that isn't MPE) */
     if (m.isNoteOn()) engine.noteOn(m.getNoteNumber(), m.getFloatVelocity(), c);
@@ -120,14 +122,13 @@ void MfsProcessor::midi(const juce::MidiMessage &m)
     else if (m.isPitchWheel()) engine.bend((float)(m.getPitchWheelValue() - 8192) / 8192.0f, c);
     else if (m.isChannelPressure()) engine.pressure((float)m.getChannelPressureValue() / 127.0f, c);
     else if (m.isAftertouch()) engine.pressure((float)m.getAfterTouchValue() / 127.0f, c);
-    else if (m.isAllNotesOff()) engine.allOff();
-    else if (m.isAllSoundOff()) engine.panic();
+    else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allOff();    /* (hosts send both at a stop and at a loop's end: the echoes ring out) */
     else if (m.isController()) {
         const float v = (float)m.getControllerValue() / 127.0f;
         switch (m.getControllerNumber()) {
         case 1: engine.wheel(v); break;
         case 64: engine.pedal(v >= .5f); break;
-        case 74: engine.slide(v, c); break;                         /* (moves the cutoff round where the knob stands) */
+        case 74: engine.slide(c ? mpeSlide.map(v) : v, c); break;   /* (moves the cutoff round where the knob stands; MPE: up from it, as some controllers rest at 0) */
         case 121: engine.bend(0, c); engine.pressure(0, c); engine.slide(.5f, c); engine.wheel(0); engine.pedal(false); break;
         default: break; }
     }
@@ -139,6 +140,7 @@ void MfsProcessor::processBlock(juce::AudioBuffer<float> &b, juce::MidiBuffer &m
     const int n = b.getNumSamples();
     for (int i = 0; i < NPARAM; ++i) engine.set(i, value(i));
     if (doPanic.exchange(false)) engine.panic();
+    if (forgetKeys.exchange(false)) for (int &c : mpeHeld) c = 0;
     double bpm = 0, ppq = -1;
     if (auto *ph = getPlayHead()) if (auto pos = ph->getPosition()) {
         if (auto t = pos->getBpm()) bpm = *t;
@@ -163,7 +165,7 @@ void MfsProcessor::getStateInformation(juce::MemoryBlock &d)
     s.setProperty("name", programName(), nullptr); s.setProperty("category", category(), nullptr); s.setProperty("program", program, nullptr);
     s.setProperty("uiScale", uiScale.load(), nullptr); s.setProperty("uiScaleSet", uiScaleSet.load(), nullptr); s.setProperty("mpe", mpeOn.load(), nullptr);
     for (int i = 0; i < NUI; ++i) s.setProperty("ui" + juce::String(i), ui[i].load(), nullptr);
-    midiLearn.save(s, *this);
+    mpeSlide.save(s); midiLearn.save(s, *this);
     if (auto x = s.createXml()) copyXmlToBinary(*x, d);
 }
 
@@ -178,7 +180,7 @@ void MfsProcessor::setStateInformation(const void *data, int size)
     if (s.hasProperty("uiScale")) { uiScale = (float)s.getProperty("uiScale"); uiScaleSet = (bool)s.getProperty("uiScaleSet", true); }
     mpeOn = (bool)s.getProperty("mpe", false);
     for (int i = 0; i < NUI; ++i) ui[i] = juce::jlimit(0, 64, (int)s.getProperty("ui" + juce::String(i), 0));
-    midiLearn.load(s, *this);
+    mpeSlide.load(s); midiLearn.load(s, *this);
 }
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new MfsProcessor(); }

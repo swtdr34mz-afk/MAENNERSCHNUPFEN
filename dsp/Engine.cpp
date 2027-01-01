@@ -19,60 +19,79 @@ float Lfo::run(float inc, int shape, float c, bool env, Rng& r) {
     if (env) { x = shape == 0 ? std::fabs(x) : x * .5f + .5f; if (done && shape < 4) x = 0; }
     return out = x; }
 
-Engine::Engine() : bank(Bank::get()) { for (auto* q : {&held, &latched, &arpNow, &chord}) q->reserve(256); heldV.reserve(256);      // (nothing is allocated while it plays)
+Engine::Engine() : bank(Bank::get()) { keys.reserve(256); arpNow.reserve(256); chord.reserve(256);      // (nothing is allocated while it plays)
     for (auto& x : cs) x = .5f; init(); prepare(48000, 512); }
 void Engine::prepare(double s, int) { sr = s; fx.prepare(s); reset(); }
-void Engine::reset() { for (auto& q : v) q = Voice(); fx.clear(); held.clear(); heldV.clear(); latched.clear(); arpNow.clear(); arpStep = -1; std::memcpy(p, target, sizeof p); idle = 1 << 24; }
+void Engine::reset() { for (auto& q : v) q = Voice(); fx.clear(); keys.clear(); arpNow.clear(); arpStep = -1; dip = 1; rampLeft = 0; std::memcpy(p, target, sizeof p); std::memcpy(aim, target, sizeof p); idle = 1 << 24; }
 int Engine::active() const { int n = 0; for (auto& q : v) n += q.ae.st != 0; return n; }
 
-void Engine::start(int note, float vel, int chan, bool legato) {
-    if (!active()) for (int i = 0; i < NPARAM; ++i) if (i < dist || i == volume) p[i] = target[i];          // nothing sounds: a new sound is there at once, not on its way
+// A key and its voices. Whatever happens in between (another key mode, ARP, HOLD, another program), a voice without its key is let go: reconcile().
+void Engine::release(Voice& q) { q.gate = q.sustained = false; q.fe.off(); q.ae.off(); }
+Engine::Key* Engine::find(int note, int chan) { for (auto& k : keys) if (k.note == note && k.chan == chan) return &k; return nullptr; }
+
+void Engine::start(int note, float vel, int chan, bool legato, bool back) {
+    if (!active()) for (int i = 0; i < NPARAM; ++i) if (i < dist || i == volume) p[i] = aim[i] = target[i];          // nothing sounds: a new sound is there at once, not on its way
     const int uni = (int) target[unison], km = (int) target[keymode], lim = (int) target[limit]; idle = 0; const bool slide_ = target[porta] > .001f && (km == 0 || km == 1 || km == 3 || legato);
-    if (km && legato) { bool any = false; for (auto& q : v) if (q.ae.st && q.gate && !q.dying) { any = true; q.note = note; q.chan = chan; if (!slide_) q.glide = (float) note; if (km < 3) { q.fe.on(); q.ae.on(); q.vel = vel; q.snap = q.body = 1; } } if (any) { last = (float) note; return; } }
+    if (km && legato) { bool any = false; for (auto& q : v) if (q.ae.st && q.gate && !q.dying) { any = true; q.note = note; q.chan = chan; q.sustained = false; if (!slide_) q.glide = (float) note; if (km < 3 && !back) { q.fe.on(); q.ae.on(); q.vel = vel; q.snap = q.body = 1; } } if (any || back) { last = (float) note; return; } }
     auto kill = [](Voice& q) { q.dying = true; q.gate = q.sustained = false; q.ae.off(); q.fe.off(); };
-    if (km) for (auto& q : v) if (q.ae.st && !q.dying) kill(q);
+    if (km) { for (auto& q : v) if (q.ae.st && !q.dying) kill(q); } else for (auto& q : v) if (q.ae.st && q.sustained && q.note == note && q.chan == chan) release(q);       // (struck again under the pedal: the old one rings out)
     for (int u = 0; u < std::min(uni, std::max(1, lim)); ++u) {
         int n = 0; Voice* old = nullptr; for (auto& q : v) if (q.ae.st && !q.dying) { ++n; if (!old || q.gate < old->gate || (q.gate == old->gate && q.born < old->born)) old = &q; }
         if (n >= lim && old) kill(*old);                                // the limit: the oldest fades in 2 ms, it is never cut
         Voice* b = nullptr; for (auto& q : v) if (!q.ae.st) { b = &q; break; } if (!b) for (auto& q : v) if (q.dying && (!b || q.ae.v < b->ae.v)) b = &q; if (!b) b = &v[0];
-        *b = Voice(); Voice& q = *b; q.note = note; q.chan = chan; q.vel = vel; q.gate = true; q.born = ++count; q.rnd = rng.bi(); q.glide = slide_ ? last : (float) note;
-        q.uni = uni > 1 ? 2.f * (float) u / (float) (uni - 1) - 1 : 0; tune += .3777f; tune -= std::floor(tune); q.off = (tune - .47f) * .061f;          // every voice a little off, as measured
+        *b = Voice(); Voice& q = *b; q.note = note; q.chan = chan; q.vel = vel; q.gate = true; q.arp = arping; q.born = ++count; q.rnd = rng.bi(); q.glide = slide_ ? last : (float) note;
+        q.uni = uni > 1 ? 2.f * (float) u / (float) (uni - 1) - 1 : 0; q.pan = flip ? -q.uni : q.uni; tune += .3777f; tune -= std::floor(tune); q.off = (tune - .47f) * .061f;          // every voice a little off, as measured
         const float pi = target[phinit]; auto fr = [](float x) { return x - std::floor(x); }; const float sp = uni > 1 ? .37f * (float) u * pi : 0; q.o1.start(rng, pi > .004f ? fr(sp) : -1); q.o2.start(rng, pi > .004f ? fr(pi + sp) : -1); q.o3.start(rng, pi > .004f ? fr(1 - pi + sp) : -1); q.subp = pi > .004f ? 0 : rng.uni();
         q.l1.ph = target[l1env] > .5f ? 0 : fr(g1.ph + target[ulfo] * (float) u / (float) uni); q.l2.ph = target[l2env] > .5f ? 0 : fr(g2.ph + target[ulfo] * (float) u / (float) uni); q.l1.a = rng.bi(); q.l1.b = rng.bi(); q.l2.a = rng.bi(); q.l2.b = rng.bi();
         q.bend = cb[chan & 15]; q.press = cp[chan & 15]; q.slide = cs[chan & 15]; q.snap = q.body = 1; q.fe.on(); q.ae.on(); }
-    last = (float) note; }
-void Engine::stop(int note, int chan) { for (auto& q : v) if (q.gate && q.note == note && q.chan == chan) { if (ped) { q.sustained = true; continue; } q.gate = false; q.fe.off(); q.ae.off(); } }
+    flip = !flip; last = (float) note; }                                  // (the sharp side of a unison is left, then right: no sound leans)
+void Engine::stop(int note, int chan) { for (auto& q : v) if (q.gate && q.note == note && q.chan == chan) { if (ped && !q.arp) q.sustained = true; else release(q); } }
+
 void Engine::noteOn(int note, float vel, int chan) {
-    if (vel <= 0) { noteOff(note, chan); return; } const bool ar = target[arp] > .5f, legato = !held.empty() && !ar;
-    if (target[hold] > .5f && held.empty()) { if (!ar) for (int n : latched) stop(n, 0); latched.clear(); if (ar) { arpClock = 0; arpPos = 0; arpStep = -1; } }
-    for (size_t i = 0; i < held.size(); ++i) if (held[i] == note) { held.erase(held.begin() + (long) i); heldV.erase(heldV.begin() + (long) i); break; }
-    if (held.size() < 32) { held.push_back(note); heldV.push_back(vel); }
-    if (ar) { if (held.size() == 1 && latched.empty()) { arpClock = 0; arpPos = 0; arpStep = -1; } idle = 0; return; }
-    start(note, vel, chan, legato); }
+    if (vel <= 0) { noteOff(note, chan); return; } const bool ar = target[arp] > .5f; idle = 0;
+    if (target[hold] > .5f) { bool down = false; for (auto& k : keys) down |= !k.latched; if (!down) { if (!ar) for (auto& k : keys) for (auto& q : v) if (q.gate && !q.arp && q.note == k.note && q.chan == k.chan) release(q); if (!keys.empty() && ar) arpPos = 0; keys.clear(); } }      // a new chord takes the held one's place
+    long long first = clock, again = -1; if (Key* k = find(note, chan)) { if (!k->latched) { first = k->first; again = clock; } keys.erase(keys.begin() + (k - keys.data())); if (!ar && target[keymode] < .5f) for (auto& q : v) if (q.gate && !q.arp && q.note == note && q.chan == chan) release(q); }
+    const bool legato = !keys.empty(); if (keys.size() >= 128) keys.erase(keys.begin()); keys.push_back({note, chan, vel, first, again, false});
+    if (!ar) start(note, vel, chan, legato); }
 void Engine::noteOff(int note, int chan) {
-    const bool top = !held.empty() && held.back() == note; for (size_t i = 0; i < held.size(); ++i) if (held[i] == note) { held.erase(held.begin() + (long) i); heldV.erase(heldV.begin() + (long) i); break; }
-    if (target[hold] > .5f) { if (std::find(latched.begin(), latched.end(), note) == latched.end()) latched.push_back(note); return; }
-    if (target[arp] > .5f) return;
-    if (target[keymode] > .5f && !held.empty()) { if (top) start(held.back(), heldV.back(), chan, true); return; }
+    Key* k = find(note, chan); if (!k || k->latched) { if (!k) stop(note, chan); return; }
+    // the next chord shares this note and its start came before the old end: that end isn't the new note's. (Two starts at once are one note sent twice: its end counts.)
+    if (k->again >= 0 && (double) (clock - k->again) < .021 * sr && (double) (k->again - k->first) > .005 * sr) { k->first = k->again; k->again = -1; return; }
+    if (target[hold] > .5f) { k->latched = true; return; }
+    const bool top = k == &keys.back(); keys.erase(keys.begin() + (k - keys.data())); if (target[arp] > .5f) return;
+    if (target[keymode] > .5f && !keys.empty()) { if (top) { const Key b = keys.back(); start(b.note, b.vel, b.chan, true, true); } return; }      // back to the key below, without striking it
     stop(note, chan); }
-void Engine::allOff() { held.clear(); heldV.clear(); latched.clear(); ped = false; for (auto& q : v) if (q.ae.st) { q.gate = q.sustained = false; q.fe.off(); q.ae.off(); } }
-void Engine::panic() { allOff(); for (auto& q : v) q = Voice(); fx.clear(); arpNow.clear(); for (int i = 0; i < 16; ++i) { cb[i] = cp[i] = 0; cs[i] = .5f; } mw = 0; }
-void Engine::pedal(bool on) { ped = on; if (!on) for (auto& q : v) if (q.sustained) { q.sustained = q.gate = false; q.fe.off(); q.ae.off(); } }
+void Engine::allOff() { keys.clear(); ped = false; for (auto& q : v) if (q.ae.st) release(q); }
+void Engine::panic() { allOff(); for (auto& q : v) q = Voice(); fx.clear(); arpNow.clear(); arpPos = 0; arpStep = -1; arpClock = 0; for (int i = 0; i < 16; ++i) { cb[i] = cp[i] = 0; cs[i] = .5f; } mw = 0; }
+void Engine::pedal(bool on) { ped = on; if (!on) for (auto& q : v) if (q.sustained) release(q); }
+void Engine::reconcile() {
+    const bool ar = target[arp] > .5f; for (auto& q : v) if (q.ae.st && q.gate && !q.dying) {
+        if (q.sustained) { if (!ped) release(q); continue; }
+        const bool mine = q.arp ? std::find(arpNow.begin(), arpNow.end(), q.note) != arpNow.end() : !ar && find(q.note, q.chan); if (!mine) { if (ped && !q.arp) q.sustained = true; else release(q); } } }
 
 void Engine::arpTick(int n, double bpm, double ppq) {
-    if (!(target[hold] > .5f) && !latched.empty()) { if (!(target[arp] > .5f)) for (int k : latched) if (std::find(held.begin(), held.end(), k) == held.end()) stop(k, 0); latched.clear(); }
-    auto quiet = [&] { const bool pp = ped; ped = false; for (int k : arpNow) stop(k, 0); ped = pp; arpNow.clear(); };
-    if (!(target[arp] > .5f)) { if (arpWas) quiet(); arpWas = false; return; } if (!arpWas) { for (int k : held) stop(k, 0); arpWas = true; arpClock = 0; arpStep = -1; arpPos = 0; }
-    auto& s = chord; s.assign(held.begin(), held.end()); for (int k : latched) if (std::find(s.begin(), s.end(), k) == s.end()) s.push_back(k); if (s.empty()) { quiet(); arpClock = 0; arpStep = -1; arpPos = 0; return; }
+    if (!(target[hold] > .5f)) for (size_t i = keys.size(); i-- > 0;) if (keys[i].latched) keys.erase(keys.begin() + (long) i);
+    auto quiet = [&] { for (int k : arpNow) for (auto& q : v) if (q.gate && q.arp && q.note == k) release(q); arpNow.clear(); };
+    if (!(target[arp] > .5f)) { if (arpWas) quiet(); arpWas = false; emptySince = clock - (1LL << 30); return; } if (!arpWas) { arpWas = true; arpClock = 0; arpStep = -1; arpPos = 0; }
+    auto& s = chord; s.clear(); for (auto& k : keys) if (std::find(s.begin(), s.end(), k.note) == s.end()) s.push_back(k.note);
+    if (s.empty()) { if (!wasEmpty) { wasEmpty = true; emptySince = clock; } quiet(); if ((double) (clock - emptySince) > .02 * sr) { arpClock = 0; arpStep = -1; arpPos = 0; } else arpClock += n; return; } wasEmpty = false;      // (a part that ends where the next begins: the pattern rolls on)
     static const float PAT[8][16] = {{1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}, {1,0,.7f,.8f,1,0,.7f,.8f,1,0,.7f,.8f,1,0,.7f,.8f}, {0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1}, {1,0,0,1,0,0,1,0,1,0,0,1,0,0,1,0}, {1,.5f,.8f,1,.45f,.9f,.5f,1,.8f,.5f,1,.6f,.9f,.45f,1,.7f}, {1,1,0,1,1,0,1,0,1,1,0,1,0,1,1,1}, {1,0,0,1,0,0,1,0,0,1,0,0,1,0,.7f,0}, {1,0,.8f,0,0,1,0,.7f,1,0,0,.8f,0,1,.6f,0}};
-    const double D = ARPRATE[(int) target[arprate]], pos = ppq >= 0 ? ppq / D : arpClock * bpm / (60 * sr * D); const long k = (long) std::floor(pos + 1e-9); const double in = pos - (double) k, sw = (k & 1) ? target[arpswing] * .33 : 0;
+    const double D = ARPRATE[(int) target[arprate]], pos = ppq >= 0 ? ppq / D : arpClock * bpm / (60 * sr * D); long k = (long) std::floor(pos + 1e-9); double in = pos - (double) k; if (arpStep >= 0 && k == arpStep - 1 && in > .9) { k = arpStep; in = 0; }          // (the host's position wobbles: not a step back)
+    if (arpStep < 0 && ppq >= 0 && in > .5) arpStep = k;                                                         // (begun late in a step: wait for the next)
+    const double sw = (k & 1) ? target[arpswing] * .33 : 0;
     if (!arpNow.empty() && (k != arpStep ? in >= sw : in >= sw + target[arpgate] * (1 - sw) * .98)) quiet();
     if (k != arpStep && in >= sw) { arpStep = k; arpBeat = !arpBeat; const float pv = PAT[(int) target[arppat]][(size_t) (k & 15)];
-        if (pv > 0) { const int mode = (int) target[arpmode], oc = (int) target[arpoct]; const float vel = clamp((heldV.empty() ? .8f : heldV.back()) * pv, .05f, 1); if (mode != 4) std::sort(s.begin(), s.end()); const int m = (int) s.size() * oc; auto put = [&](int i) { const int nn = std::min(127, s[(size_t) i % s.size()] + 12 * (i / (int) s.size())); start(nn, vel, 0, false); arpNow.push_back(nn); };
+        if (pv > 0) { const int mode = (int) target[arpmode], oc = (int) target[arpoct]; const float vel = clamp(keys.back().vel * pv, .05f, 1); if (mode != 4) std::sort(s.begin(), s.end()); const int m = (int) s.size() * oc; auto put = [&](int i) { const int nn = std::min(127, s[(size_t) i % s.size()] + 12 * (i / (int) s.size())); arping = true; start(nn, vel, 0, false); arping = false; arpNow.push_back(nn); };
             if (mode == 5) { const int o = arpPos % oc; for (int i = 0; i < (int) s.size(); ++i) put(i + o * (int) s.size()); }
             else { int i = mode == 1 ? m - 1 - arpPos % m : mode == 3 ? (int) (rng.uni() * (float) m) : arpPos % m; if (mode == 2) { const int c = std::max(1, 2 * m - 2), q = arpPos % c; i = q < m ? q : c - q; } put(std::min(std::max(i, 0), m - 1)); }
             ++arpPos; } }
     arpClock += n; }
+
+// what can't glide: another wave, filter or saturation is changed while the voices hold their breath (3 ms down, 3 ms up)
+static constexpr int SWITCHES[] = {o1model, o2model, o1table, o2table, o3on, oscsync, fmmode, subshape, mode1, mode2, routing, sat, cutlink, both, pol2};
+// what takes effect at once: the envelopes' times and the start of a note
+static constexpr int ATONCE[] = {fa, fd, fsl, fr, aa, ad, asl, ar, punch, phinit, porta};
+bool Engine::switched() const { for (int i : SWITCHES) if (p[i] != target[i]) return true; return false; }
 
 // one control step of one voice; the oscillators inside run at twice the rate
 void Engine::render(Voice& q, float* L, float* R, int n) {
@@ -102,7 +121,7 @@ void Engine::render(Voice& q, float* L, float* R, int n) {
     // --- envelopes: seconds into coefficients
     auto ac = [&](float x) { return 1.f / std::max(5.f, secs(x, .0004f, 20000) * s1); }; auto dc = [&](float x) { return coef(secs(x, .003f, 7000) * .24f, s1); }; auto sl = [&](float x) { return std::fabs(x) < .01f ? 0.f : (x > 0 ? 1.f : -1.f) / (secs(1 - std::fabs(x), .05f, 400) * s1); };
     const float fA = ac(P[fa]), fD = dc(P[fd]), fS = P[fs], fL = sl(P[fsl]), fR = dc(P[fr]), aA = ac(P[aa]), aD = dc(P[ad]), aS = P[as], aL = sl(P[asl]), aR = q.dying ? coef(.0011f, s1) : dc(P[ar]), snD = 1 - coef(.0016f, s1), boD = 1 - coef(.013f, s1), pu = clamp(P[punch] + d[D_PUNCH], 0, 1);
-    const float pan = clamp(q.uni * P[uspread] + P[l2pan] * l2 + d[D_PAN], -1, 1), ve = P[velvol] >= 0 ? 1 - P[velvol] * (1 - q.vel) : 1 + P[velvol] * q.vel, am = ve * clamp(1 + d[D_AMP], 0, 2) * .30f / std::sqrt(std::max(1.f, P[unison] * .75f)), gl = std::cos((pan + 1) * PI / 4) * am * 1.414f, gr = std::sin((pan + 1) * PI / 4) * am * 1.414f; if (q.fresh) { q.gL = gl; q.gR = gr; q.fresh = false; } const float dl = (gl - q.gL) / (float) n, dr = (gr - q.gR) / (float) n;
+    const float pan = clamp(q.pan * P[uspread] + P[l2pan] * l2 + d[D_PAN], -1, 1), ve = P[velvol] >= 0 ? 1 - P[velvol] * (1 - q.vel) : 1 + P[velvol] * q.vel, am = ve * clamp(1 + d[D_AMP], 0, 2) * .30f / std::sqrt(std::max(1.f, P[unison] * .75f)), gl = std::cos((pan + 1) * PI / 4) * am * 1.414f, gr = std::sin((pan + 1) * PI / 4) * am * 1.414f; if (q.fresh) { q.gL = gl; q.gR = gr; q.fresh = false; } const float dl = (gl - q.gL) / (float) n, dr = (gr - q.gR) / (float) n;
     const float nc = P[ncolor], nzl = coef(1.f / (TAU * 9000 * std::pow(.03f, std::max(0.f, -nc))), s2), fmd = fm_ * fm_ * 1.6f, nv = clamp(P[noise] + d[D_NOISE], 0, 1), nzg = nv * nv * 1.2f, rg = rt == 3 ? 0 : clamp(P[ring] + d[D_RING], 0, 1) * 1.3f; const int fmm = (int) P[fmmode]; float g1_ = 0, g2_ = 0;
     // --- the saturation stage: curves, or one of the small filters and reducers
     const float bits = std::exp2(9 - 7.5f * up), lpc = 1 - std::exp(-TAU * secs(1 - up, 90, 200) / s2), hpc = 1 - std::exp(-TAU * secs(up, 20, 300) / s2); const int hold_ = 1 + (int) (st == 10 ? up * .5f / i1 : up * up * 90); const float smix = st == 0 ? 0 : st == 6 ? clamp((ov + 1) * 3, 0, 1) : clamp(ov * 10, 0, 1);
@@ -129,14 +148,18 @@ void Engine::render(Voice& q, float* L, float* R, int n) {
 }
 
 void Engine::process(float* L, float* R, int n, double bpm, double ppq) {
-    const int STEP = 16; tempo_ = bpm = std::max(20., bpm); for (int at = 0; at < n; at += STEP) {
+    const int STEP = 16; rampLeft = n; tempo_ = bpm = std::max(20., bpm); for (int at = 0; at < n; at += STEP) {
         const int m = std::min(STEP, n - at); const float c = 1 - std::pow(.935f, (float) m / 16), cs_ = 1 - std::pow(.965f, (float) m / 16);
-        for (int i = 0; i < NPARAM; ++i) { const float t = target[i]; if (p[i] != t) p[i] = INFO[i].kind != LIN || std::fabs(t - p[i]) < 1e-5f * (INFO[i].hi - INFO[i].lo) ? t : p[i] + (t - p[i]) * (i >= dist || i == volume || i == cut1 || i == cut2 ? cs_ : c); }
-        mwS += (mw - mwS) * .15f; const double q = ppq < 0 ? -1 : ppq + at * bpm / (60 * sr); arpTick(m, bpm, q); const float ct = (float) m / (float) sr;
+        const float part = rampLeft > m ? (float) m / (float) rampLeft : 1.f; rampLeft = std::max(0, rampLeft - m);      // a knob's way is spread over the host's whole block
+        const bool sw = switched(), alive = active() > 0; if (sw && alive && dip > 0) dip = std::max(0.f, dip - (float) m / (.003f * (float) sr)); else { if (sw) for (int i : SWITCHES) p[i] = target[i]; if (dip < 1) dip = alive ? std::min(1.f, dip + (float) m / (.003f * (float) sr)) : 1; }
+        for (int i : ATONCE) p[i] = aim[i] = target[i];
+        for (int i = 0; i < NPARAM; ++i) { if (aim[i] != target[i]) aim[i] += (target[i] - aim[i]) * part; const float t = aim[i]; if (p[i] == t) continue; if (INFO[i].kind != LIN) { if (std::find(std::begin(SWITCHES), std::end(SWITCHES), i) == std::end(SWITCHES)) p[i] = aim[i] = target[i]; else aim[i] = target[i]; continue; } p[i] = std::fabs(t - p[i]) < 1e-5f * (INFO[i].hi - INFO[i].lo) ? t : p[i] + (t - p[i]) * (i >= dist || i == volume || i == cut1 || i == cut2 ? cs_ : c); }
+        mwS += (mw - mwS) * .15f; const double q = ppq < 0 ? -1 : ppq + at * bpm / (60 * sr); arpTick(m, bpm, q); reconcile(); clock += m; const float ct = (float) m / (float) sr;
         auto go = [&](Lfo& l, int r, int k, int s, int cn) { const float cl = CLK[(int) p[k]]; if (cl > 0 && q >= 0) { const float ph = (float) (std::fmod(q, (double) cl) / cl); if (ph < l.ph) l.ph = ph - 1e-6f + 1; else l.ph = ph; return l.run(0, (int) p[s], cn < 0 ? 0 : p[cn], false, rng); } return l.run(cl > 0 ? ct * (float) (bpm / 60) / cl : ct * secs(p[r], .02f, 3000), (int) p[s], cn < 0 ? 0 : p[cn], false, rng); };
         lfoOut[0] = go(g1, l1rate, l1clk, l1shape, l1cont); lfoOut[1] = go(g2, l2rate, l2clk, l2shape, l2cont); lfoOut[2] = go(l3, l3rate, l3clk, l3shape, -1);
         for (int i = 0; i < m; ++i) L[at + i] = R[at + i] = 0;
         bool any = false; for (auto& w : v) if (w.ae.st) { any = true; render(w, L + at, R + at, m); }
+        if (any && (dip < 1 || dipWas < 1)) { const float d0 = dipWas * dipWas * (3 - 2 * dipWas), d1 = dip * dip * (3 - 2 * dip); for (int i = 0; i < m; ++i) { const float g = d0 + (d1 - d0) * (float) (i + 1) / (float) m; L[at + i] *= g; R[at + i] *= g; } } dipWas = dip;
         if (any && !std::isfinite(L[at] + R[at] + L[at + m - 1] + R[at + m - 1])) { for (auto& w : v) w = Voice(); for (int i = 0; i < m; ++i) L[at + i] = R[at + i] = 0; }
         if (any) idle = 0; else if (idle > (int) (sr * 4.5)) continue;     // silence costs nothing
         fx.block(L + at, R + at, m, p, bpm, q); if (!any) { float pk = 0; for (int i = 0; i < m; ++i) pk = std::max(pk, std::fabs(L[at + i]) + std::fabs(R[at + i])); idle = pk > 2e-6f ? 0 : idle + m; } }

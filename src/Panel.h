@@ -38,9 +38,14 @@ public:
     void draw(Lcd &) const;                                         /* the display as it is now */
     void drawStrip(Lcd &) const;                                    /* the SOUND view's: one line */
     void browse(juce::Component *from);
+    static juce::PopupMenu::Options inside(juce::Component *at);
+    juce::Component *storing() const { return dialog.get(); }
+    void placeDialog();
     void tick() { timerCallback(); }
     art::Set &pictures() { return *set; }
     float ledLevel(int i) const;
+    /* a knob's cap with its ribs at this angle, and its wear, at the window's size */
+    const juce::Image &cap(int step, float density), &worn(int which, float density);
 
 private:
     int ui(int i) const { return proc.ui[i].load(); }
@@ -56,10 +61,12 @@ private:
     std::vector<std::unique_ptr<juce::Component>> front, sound;
     juce::Image background; float backgroundScale = 0; int backgroundView = -1;
     juce::Image lamp; float lampScale = 0;
+    std::array<juce::Image, 8> caps; std::array<juce::Image, 4> wears; float capScale = 0;
+    void sizeCaps(float density);
     float shown[NLEDS] = {};
     juce::String sayA, sayB; int sayParam = -1; double shownAt = 0; int lastParam = mfs::cut1;
     swtd::ParamWatch watch;
     std::vector<double> taps;
     juce::Random random;
-    juce::Component::SafePointer<juce::AlertWindow> dialog;
+    class StoreBox; std::unique_ptr<juce::Component> dialog;
 };

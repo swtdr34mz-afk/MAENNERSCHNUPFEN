@@ -21,7 +21,7 @@ void MfsEditor::placeHelp() { help.kofiAt(2404.0f / PANEL_W, 62.0f / PANEL_H); h
 void MfsEditor::resized()
 {
     if (card != nullptr) card->setBounds(getLocalBounds());
-    placeHelp(); zoom.resized(); if (!sized) return;
+    placeHelp(); zoom.resized(); panel.placeDialog(); if (!sized) return;
     const float s = (float)getWidth() / (float)PANEL_W; proc.uiScale = s; proc.uiScaleSet = true; winsize::remember(MFS_NAME, s);
 }
 juce::AudioProcessorEditor *MfsProcessor::createEditor() { return new MfsEditor(*this); }

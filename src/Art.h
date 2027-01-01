@@ -39,13 +39,14 @@ inline juce::Image resample(const juce::Image &src, juce::Rectangle<float> r, in
 /* everything loaded once, freed with the last window */
 struct Set
 {
-    juce::Image panel, half, casing, led, tag;                       /* (panel: two dots a unit; half: one) */
+    juce::Image panel, half, casing, led, tag, turn, wear;                       /* (panel: two dots a unit; half: one) */
     juce::Typeface::Ptr print, title;
     Set()
     {
         auto load = [](const void *d, int n) { return swtd::soft(juce::ImageFileFormat::loadFrom(d, (size_t)n)); };
         panel = load(BinaryData::panel_jpg, BinaryData::panel_jpgSize); casing = load(BinaryData::case_jpg, BinaryData::case_jpgSize);
         led = load(BinaryData::led_png, BinaryData::led_pngSize).convertedToFormat(juce::Image::ARGB); tag = load(BinaryData::swtdr34mztag_png, BinaryData::swtdr34mztag_pngSize);
+        turn = load(BinaryData::knob_turn_png, BinaryData::knob_turn_pngSize).convertedToFormat(juce::Image::ARGB); wear = load(BinaryData::wear_png, BinaryData::wear_pngSize).convertedToFormat(juce::Image::ARGB);
         half = swtd::picture(juce::Image::RGB, PANEL_W, PANEL_H, false);
         { const juce::Image::BitmapData S(panel, juce::Image::BitmapData::readOnly); juce::Image::BitmapData D(half, juce::Image::BitmapData::writeOnly);
           for (int y = 0; y < PANEL_H; ++y) { const auto *a = S.getLinePointer(y * 2), *b = S.getLinePointer(y * 2 + 1); auto *o = D.getLinePointer(y); for (int x = 0; x < PANEL_W; ++x, a += 2 * S.pixelStride, b += 2 * S.pixelStride, o += D.pixelStride) for (int c = 0; c < 3; ++c) o[c] = (juce::uint8)((a[c] + a[c + S.pixelStride] + b[c] + b[c + S.pixelStride] + 2) >> 2); } }
