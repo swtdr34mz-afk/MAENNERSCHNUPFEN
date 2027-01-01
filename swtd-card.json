@@ -1,0 +1,14 @@
+{
+  "swtdCard": 1,
+  "plugin": "MAENNERSCHNUPFEN",
+  "shelf": "SYNTH",
+  "kind": "synth",
+  "tile": { "code": "SNPF", "name": "MÄNNER SCHNUPFEN", "body": "#3d3b38", "accent": "#ff4a48" },
+  "pitch": "mpe",
+  "beat": false,
+  "tip": {
+    "roles": ["bass", "lead", "arp", "pluck", "pad"],
+    "genres": ["techno"],
+    "text": "The digital one that hits. Trance leads, psy basses, anything that has to cut. It complains a lot but it always shows up."
+  }
+}

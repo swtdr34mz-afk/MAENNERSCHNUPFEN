@@ -80,6 +80,8 @@ jobs:
         run: mkdir -p build-tests && g++ -O2 -std=c++17 -Idsp -Icommon tests/engine_tests.cpp dsp/Engine.cpp -o build-tests/engine_tests
       - name: run
         run: build-tests/engine_tests
+      - name: the bugs the sister synths had
+        run: g++ -O2 -std=c++17 -Idsp -Icommon tests/known_tests.cpp dsp/Engine.cpp -o build-tests/known_tests && build-tests/known_tests
 
   # the plugin standard, measured on the real plugin: INIT, silence, state, window, every knob's gesture and right click
   standard:
