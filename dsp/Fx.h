@@ -18,9 +18,9 @@ struct Fx {
     // ppq >= 0: the host is running and tells where
     void block(float* L, float* R, int n, const float* p, double bpm, double ppq) {
         const float k = sr / 48000, hpa = 1 - TAU * 10 / sr; auto hz = [&](float x, float a, float r) { return a * std::pow(r, x); };
-        if (eq[0] != p[eqlo] || eq[1] != p[eqlof]) lo.set(1, hz(p[eqlof], 40, 30), .7f, eq[0] = p[eqlo], sr); eq[1] = p[eqlof];
-        if (eq[2] != p[eqmid] || eq[3] != p[eqmidf] || eq[4] != p[eqmidq]) mid.set(0, hz(p[eqmidf], 100, 100), hz(p[eqmidq], .4f, 20), eq[2] = p[eqmid], sr); eq[3] = p[eqmidf]; eq[4] = p[eqmidq];
-        if (eq[5] != p[eqhi] || eq[6] != p[eqhif]) hi.set(2, hz(p[eqhif], 1500, 10), .7f, eq[5] = p[eqhi], sr); eq[6] = p[eqhif];
+        if (eq[0] != p[eqlo] || eq[1] != p[eqlof]) lo.set(1, hz(p[eqlof], 32, 14.3f), .7f, eq[0] = p[eqlo], sr); eq[1] = p[eqlof];
+        if (eq[2] != p[eqmid] || eq[3] != p[eqmidf] || eq[4] != p[eqmidq]) mid.set(0, hz(p[eqmidf], 19, 1263), .28f * std::exp(4.007f * std::pow(p[eqmidq], 1.2f)), eq[2] = p[eqmid], sr); eq[3] = p[eqmidf]; eq[4] = p[eqmidq];
+        if (eq[5] != p[eqhi] || eq[6] != p[eqhif]) hi.set(2, hz(p[eqhif], 1831, 13.1f), .7f, eq[5] = p[eqhi], sr); eq[6] = p[eqhif];
         if (const int t = (int) p[dist]; t != ty && tyX >= 1) { tyOld = ty; ty = t; tyX = 0; }
         static const int MIX[6] = {volume, dlmix, rvmix, chomix, phmix, character}; float mx[6], ms[6]; for (int i = 0; i < 6; ++i) { const float t = p[MIX[i]]; mx[i] = was[0] < 0 ? t : was[i]; ms[i] = (t - mx[i]) / (float) n; } for (int i = 0; i < 6; ++i) was[i] = p[MIX[i]];      // (the levels move sample by sample)
         const float da = p[distamt], dmix = clamp(da * 12, 0, 1), g = 1 + 30 * da * da, comp = 1 / std::pow(g, .60f), bits = std::exp2(10 - 8 * da);

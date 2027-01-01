@@ -115,21 +115,22 @@ struct Osc {
 
     // shape below the middle: spectral wave into saw; above: saw into pulse
     static float saw(float p) { return 1 - 2 * p; }
+    // FM bends the speed, not the phase: with osc 1's triangle as the source (fastest at osc 1's own edge) the pitch stays where it is
     float classic(const Bank& b, float inc, float shape, float wave, float fm, float syncAgo) {
-        const float toPulse = clamp(shape * 2 - 1, 0, 1), toSpec = clamp(1 - shape * 2, 0, 1), wTo = .5f + .499f * std::min(wave * 1.01f, 1.f), gs = (1 - toPulse) * (1 - toSpec), gp = toPulse; if (wWas < 0) { wWas = wTo; fmWas = fm; } const float w = wWas + (wTo - wWas) * .08f;      // (the width moves smoothly, and the pulse stays centred however thin it is)
+        const float toPulse = clamp(shape * 2 - 1, 0, 1), toSpec = clamp(1 - shape * 2, 0, 1), wTo = std::max(.5f - .5f * wave, .0004f), gs = (1 - toPulse) * (1 - toSpec), gp = toPulse; if (wWas < 0) { wWas = wTo; fmWas = fm; } const float w = wWas + (wTo - wWas) * .08f;      // (half a cycle at 0, nothing left at 127; it moves smoothly, and the pulse stays centred however thin it is)
         auto fr = [](float x) { return x - std::floor(x); }; auto val = [&](float u, float pw) { const float p = fr(u); return gs * saw(p) + gp * ((p < pw ? 1.f : -1.f) + 1 - 2 * pw); };
-        auto spec = [&](float u) { const float q = fr(u), f = wave * (Bank::SPECTRAL - 1); int i = (int) f; if (i > Bank::SPECTRAL - 2) i = Bank::SPECTRAL - 2; const int l = levelFor(inc); return toSpec * lerp(b.sp[(size_t) i].at(l, q), b.sp[(size_t) i + 1].at(l, q), f - (float) i) * 1.25f; };
-        // the phase (bent by the FM, so it may run backwards) goes from u0 to u1 while the pulse's edge goes from w0 to w1:
+        const float way = inc * (1 + .5f * (fm + fmWas)); auto spec = [&](float u) { const float q = fr(u), f = wave * (Bank::SPECTRAL - 1); int i = (int) f; if (i > Bank::SPECTRAL - 2) i = Bank::SPECTRAL - 2; const int l = levelFor(std::max(inc, std::fabs(way))); return toSpec * lerp(b.sp[(size_t) i].at(l, q), b.sp[(size_t) i + 1].at(l, q), f - (float) i) * 1.25f; };
+        // the phase (it may run backwards) goes from u0 to u1 while the pulse's edge goes from w0 to w1:
         // every edge that is met on the way, in whichever direction, is rounded where it lies between two samples
         auto travel = [&](float u0, float w0, float u1, float w1, float len, float end) {
-            auto cross = [&](float r0, float r1, float h) { const float a = std::floor(r0), z = std::floor(r1); if (a == z) return; const float way = z > a ? 1.f : -1.f; int guard = 8; for (float c = way > 0 ? a + 1 : a; (way > 0 ? c <= z : c > z) && guard-- > 0; c += way) bl.step(h * way, clamp(end + (r1 - c) / (r1 - r0) * len, 1e-4f, 1)); };
+            auto cross = [&](float r0, float r1, float h) { const float a = std::floor(r0), z = std::floor(r1); if (a == z) return; const float dir = z > a ? 1.f : -1.f; int guard = 8; for (float c = dir > 0 ? a + 1 : a; (dir > 0 ? c <= z : c > z) && guard-- > 0; c += dir) bl.step(h * dir, clamp(end + (r1 - c) / (r1 - r0) * len, 1e-4f, 1)); };
             if (gs + gp > 0) cross(u0, u1, 2 * (gs + gp)); if (gp > 0) cross(u0 - w0, u1 - w1, -2 * gp); };
         const float before = ph; wrapped = -1;
         if (syncAgo >= 0) {                                            // the master restarts us part-way through this sample
-            const float t = 1 - syncAgo, fmT = lerp(fmWas, fm, t), wT = lerp(wWas, w, t), uT = before + inc * t + fmT; travel(before + fmWas, wWas, uT, wT, t, syncAgo);
-            bl.step(val(fmT, wT) - val(uT, wT) + (toSpec > 0 ? spec(fmT) - spec(uT) : 0), std::max(syncAgo, 1e-4f)); ph = syncAgo * inc; travel(fmT, wT, ph + fm, w, syncAgo, 0); wrapped = syncAgo;
-        } else { travel(before + fmWas, wWas, before + inc + fm, w, 1, 0); ph = before + inc; if (ph >= 1) { ph -= 1; wrapped = clamp(ph / inc, 0, 1); } }
-        wWas = w; fmWas = fm; float x = val(ph + fm, w); if (toSpec > 0) x += spec(ph + fm);
+            const float t = 1 - syncAgo, wT = lerp(wWas, w, t), uT = before + way * t; travel(before, wWas, uT, wT, t, syncAgo);
+            bl.step(val(0, wT) - val(uT, wT) + (toSpec > 0 ? spec(0) - spec(uT) : 0), std::max(syncAgo, 1e-4f)); ph = syncAgo * inc * (1 + fm); travel(0, wT, ph, w, syncAgo, 0); wrapped = syncAgo;
+        } else { travel(before, wWas, before + way, w, 1, 0); ph = before + way; if (ph >= 1 || ph < 0) { ph -= std::floor(ph); wrapped = clamp(ph / inc, 0, 1); } }
+        wWas = w; fmWas = fm; float x = val(ph, w); if (toSpec > 0) x += spec(ph);
         return sm.run(x, bl);
     }
     // 1 to 9 saws, all equally loud. Measured on a real one: the first pair sits 2, 6.3, 20 and 62 cents out at spread 32, 64, 96
